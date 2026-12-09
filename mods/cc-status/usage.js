@@ -1,8 +1,10 @@
 // Plan usage for Claude Code and Codex, as Bettr reads it.
-// Claude: the usage endpoint /usage uses, with Claude Code's own login from the macOS Keychain. The token is
-// only read, never refreshed (refreshing would sign Claude Code out) and never stored.
+// Claude: the usage endpoint /usage uses, with Claude Code's own login (the macOS Keychain, else the credentials
+// file it writes elsewhere). The token is only read, never refreshed (refreshing would sign Claude Code out) and
+// never stored.
 // Codex: the limits Codex saves in its newest session log.
 
+import * as fs from "fs/promises";
 import { exec, home } from "herdr";
 
 export const USAGE_EVERY = 3 * 60_000;
@@ -12,10 +14,15 @@ const label = (minutes) => ({ 300: "5-hour", 10080: "Weekly" })[minutes] ?? (min
 const clamp = (n) => Math.max(0, Math.min(100, Number(n)));
 const ms = (v) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : v ? Date.parse(v) : null);
 
+async function claudeOauth() {
+  const r = await exec("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"], { timeout: 5000 }).catch(() => null);
+  if (r?.code === 0) return JSON.parse(r.stdout).claudeAiOauth ?? {};
+  try { return JSON.parse(await fs.readFile(`${home()}/.claude/.credentials.json`, "utf8")).claudeAiOauth ?? {}; }
+  catch { throw new Error("Claude Code login not found; open Claude Code once to sign in"); }
+}
+
 async function claudeToken() {
-  const r = await exec("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"], { timeout: 5000 });
-  if (r.code !== 0) throw new Error("Claude Code login not found in the Keychain");
-  const oauth = JSON.parse(r.stdout).claudeAiOauth ?? {};
+  const oauth = await claudeOauth();
   if (!oauth.accessToken || (oauth.expiresAt ?? 0) <= Date.now()) throw new Error("Claude Code login has expired; open Claude Code to renew it");
   return oauth.accessToken;
 }

@@ -10,6 +10,14 @@ import * as fs from "fs/promises";
 import { USAGE_EVERY, claudeUsage, codexUsage, backoff } from "./usage.js";
 import { withDefaults, patch, loadSettings, saveSettings, inHours } from "./settings.js";
 
+// Claude Code installs to ~/.local/bin, which a GUI-launched app often lacks on PATH; elsewhere it's on PATH.
+let claudePath;
+function claudeBin() {
+  const local = `${home()}/.local/bin/claude`;
+  claudePath ??= Promise.resolve().then(() => fs.exists(local)).then((ok) => (ok ? local : "claude"), () => "claude");
+  return claudePath;
+}
+
 // Claude Code lists connectors that need a sign-in here: a free way to know Linear or Slack isn't connected
 // before paying for a run that would find out. Not an official interface, so it's only a hint.
 async function needsAuth(name) {
@@ -23,11 +31,14 @@ function find(node, id) {
   return null;
 }
 
+// Built-in tools these runs never need: connectors do the reading. ToolSearch stays, so the connector tools load.
+const OFF_TOOLS = "Bash,Edit,Read,Write,Agent,ListAgents,ScheduleWakeup,ShareOnboardingGuide,Skill,ReportFindings,Workflow,CronCreate,CronDelete,CronList,DesignSync,EnterWorktree,ExitWorktree,LSP,McpTaskCheck,Monitor,NotebookEdit,PublishPlugin,PushNotification,RemoteTrigger,SendMessage,TaskStop,WebSearch,advisor";
+
 // Linear goes through the claude.ai connector in a headless claude run, so it's slow and costs a little:
 // on settings' schedule (linear.everyMin, linear.hours), or when asked (cc.linear.request).
 const LINEAR_TIMEOUT = 240_000;
-const LINEAR_READ = ["ToolSearch", "mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_teams", "mcp__claude_ai_Linear__get_user", "mcp__claude_ai_Linear__whoami"];
-const LINEAR_WRITE = ["ToolSearch", "mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_issue_statuses", "mcp__claude_ai_Linear__save_issue"];
+const LINEAR_READ = ["mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_teams", "mcp__claude_ai_Linear__get_user", "mcp__claude_ai_Linear__whoami"];
+const LINEAR_WRITE = ["mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_issue_statuses", "mcp__claude_ai_Linear__save_issue"];
 const LINEAR_SCHEMA = JSON.stringify({
   type: "object", required: ["issues", "error", "connected"],
   properties: {
@@ -38,7 +49,7 @@ const LINEAR_SCHEMA = JSON.stringify({
       cycle: { type: "string" }, project: { type: "string" } } } },
   },
 });
-const LINEAR_PROMPT = `List every Linear issue assigned to me that is not completed or canceled. Load the Linear tools with ToolSearch first.
+const LINEAR_PROMPT = `List every Linear issue assigned to me that is not completed or canceled.
 For each issue: identifier, title, state name, state type (backlog, unstarted, started or triage), priority number (0 none, 1 urgent, 2 high, 3 medium, 4 low), url, gitBranchName as branchName, the first 600 characters of the description, cycle name, project name.
 Read only: never create, change or comment on anything.
 connected: false when no Linear tools are available or they say I need to sign in; then return an empty list.
@@ -292,7 +303,7 @@ export default class CcStatus extends View {
     this.publishStandup({ asking: a.id ?? "all", askError: null });
     cx.spawn(async (cx) => {
       try {
-        const r = await this.claude(askPrompt(this.su, a.instruction, a.id), ["ToolSearch"], ["--json-schema", ASK_SCHEMA], 180_000, this.settings.standup.model, "0.3");
+        const r = await this.claude(askPrompt(this.su, a.instruction, a.id), [], ["--json-schema", ASK_SCHEMA], 180_000, this.settings.standup.model, "0.3");
         const out = JSON.parse(r.stdout || "{}");
         const bullets = out.structured_output?.bullets;
         if (!Array.isArray(bullets)) throw new Error(String(out.result || r.stderr || `claude exited ${r.code}`).split("\n")[0]);
@@ -306,12 +317,13 @@ export default class CcStatus extends View {
     });
   }
 
-  claude(prompt, tools, extra, timeout, model = "haiku", budget = "0.5") {
+  async claude(prompt, tools, extra, timeout, model = "haiku", budget = "0.5") {
     const dir = `${appHome()}/data/cc-claude`;
-    return exec("mkdir", ["-p", dir]).then(() => exec(`${home()}/.local/bin/claude`, [
-      "-p", prompt, "--model", model, "--tools", "ToolSearch", "--allowedTools", tools.join(","),
+    await exec("mkdir", ["-p", dir]);
+    return exec(await claudeBin(), [
+      "-p", prompt, "--model", model, "--allowedTools", tools.join(","), "--disallowedTools", OFF_TOOLS,
       "--output-format", "json", "--no-session-persistence", "--max-budget-usd", budget, ...extra,
-    ], { cwd: dir, timeout }));
+    ], { cwd: dir, timeout });
   }
 
   // Reads, changes and writes the Slack state one at a time, so a tick never races a sweep.

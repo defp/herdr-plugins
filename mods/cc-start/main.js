@@ -2,6 +2,7 @@
 // props: { issue, overlay }
 
 import { View, div } from "gpui-kit";
+import * as fs from "fs/promises";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input } from "gpui-base";
 import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shared, setShared, pickFolder, home, appHome } from "herdr";
 
@@ -10,6 +11,14 @@ import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shar
 const repoRoots = () => shared("cc.settings")?.roots ?? [];
 const tilde = (p) => p.replace(home(), "~");
 const untilde = (p) => p.trim().replace(/^~(?=\/|$)/, home());
+
+// Claude Code installs to ~/.local/bin, which a GUI-launched app often lacks on PATH; elsewhere it's on PATH.
+let claudePath;
+function claudeBin() {
+  const local = `${home()}/.local/bin/claude`;
+  claudePath ??= Promise.resolve().then(() => fs.exists(local)).then((ok) => (ok ? local : "claude"), () => "claude");
+  return claudePath;
+}
 
 // The repo whose name appears in the issue's project or title (inbound-se for "… Inbound SE"); longest wins.
 function suggest(issue, repos) {
@@ -37,8 +46,10 @@ const shortTitle = (s) => s.split(/\s+/).reduce((acc, w) => (acc.length + w.leng
 // The issue list (cc.linear) holds only the start of each description, so the whole issue is read when the dialog
 // opens. A headless Claude run calls Linear; the text comes from the tools' own answers in its stream, never from
 // what the model writes back.
-const ISSUE_TOOLS = ["ToolSearch", "mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_comments"];
-const issuePrompt = (id) => `Load the Linear tools with ToolSearch. Call get_issue for ${id}. Call list_comments for ${id} with limit 250, and again with the returned cursor while hasNextPage is true.
+// Built-in tools these runs never need: connectors do the reading. ToolSearch stays, so the connector tools load.
+const OFF_TOOLS = "Bash,Edit,Read,Write,Agent,ListAgents,ScheduleWakeup,ShareOnboardingGuide,Skill,ReportFindings,Workflow,CronCreate,CronDelete,CronList,DesignSync,EnterWorktree,ExitWorktree,LSP,McpTaskCheck,Monitor,NotebookEdit,PublishPlugin,PushNotification,RemoteTrigger,SendMessage,TaskStop,WebSearch,advisor";
+const ISSUE_TOOLS = ["mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_comments"];
+const issuePrompt = (id) => `Call get_issue for ${id}. Call list_comments for ${id} with limit 250, and again with the returned cursor while hasNextPage is true.
 Read only: never create, change or comment on anything. Reply with just: done.`;
 
 function readIssue(stdout, id) {
@@ -68,7 +79,7 @@ function readIssue(stdout, id) {
 async function fetchIssue(id) {
   const dir = `${appHome()}/data/cc-claude`;
   await exec("mkdir", ["-p", dir]);
-  const r = await exec(`${home()}/.local/bin/claude`, ["-p", issuePrompt(id), "--model", "haiku", "--tools", "ToolSearch", "--allowedTools", ISSUE_TOOLS.join(","),
+  const r = await exec(await claudeBin(), ["-p", issuePrompt(id), "--model", "haiku", "--allowedTools", ISSUE_TOOLS.join(","), "--disallowedTools", OFF_TOOLS,
     "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--max-budget-usd", "0.3"], { cwd: dir, timeout: 120_000 });
   try { return readIssue(r.stdout ?? "", id); }
   catch (e) { throw new Error(e.message || (r.stderr ?? "").trim().split("\n")[0].slice(0, 160) || `claude exited ${r.code}`); }

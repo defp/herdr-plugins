@@ -5,7 +5,6 @@ import { exec, readTextFile, shared, home, appHome } from "herdr";
 
 export const STANDUP_TIMEOUT = 420_000;
 export const STANDUP_TOOLS = [
-  "ToolSearch",
   "mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_comments", "mcp__claude_ai_Linear__whoami",
   "mcp__claude_ai_Slack__slack_search_public_and_private", "mcp__claude_ai_Slack__slack_read_thread", "mcp__claude_ai_Slack__slack_read_user_profile",
 ];
@@ -92,7 +91,7 @@ export async function gatherLocal(win) {
 export function standupPrompt(win, local) {
   const list = (title, xs) => `${title}:\n${xs.length ? xs.map((x) => `- ${x}`).join("\n") : "(none)"}`;
   return `Write my standup answer to "What did you accomplish?" for ${win.label}, ${win.date}. Nobody reads a chat; your answer is the JSON.
-Load the Linear and Slack tools with ToolSearch, then:
+Use the Linear and Slack tools:
 1. Linear: issues assigned to me or that I commented on or moved between ${win.date} 00:00 and 23:59 my time. Read only.
 2. Slack: messages I sent in that window (from:me), for work that didn't leave a commit: reviews, debugging help, decisions. Read only.
 

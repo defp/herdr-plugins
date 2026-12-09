@@ -6,7 +6,6 @@ import * as fs from "fs/promises";
 
 export const SLACK_TIMEOUT = 600_000;
 export const SLACK_TOOLS = [
-  "ToolSearch",
   "mcp__claude_ai_Slack__slack_search_public_and_private",
   "mcp__claude_ai_Slack__slack_search_public",
   "mcp__claude_ai_Slack__slack_read_channel",
@@ -36,7 +35,7 @@ export const SLACK_SCHEMA = JSON.stringify({
 export function slackPrompt(state, now) {
   const after = state.lastAt ? new Date(state.lastAt - 10 * 60_000) : new Date(now - 24 * 3600_000);
   const open = state.items.filter((i) => !i.ticked).map((i) => `- ${i.permalink} | ${i.from} in ${i.channel}: ${i.text.slice(0, 100)}`);
-  return `You run one headless Slack sweep for me. Nobody reads a chat; your answer is the JSON. Load the Slack tools with ToolSearch first.
+  return `You run one headless Slack sweep for me. Nobody reads a chat; your answer is the JSON. Use the Slack tools.
 Me: ${state.me ? `${state.me.name} (${state.me.id}), timezone ${state.me.tz}` : "unknown yet: read my own profile first and return it as me"}.
 Now: ${new Date(now).toISOString()}. Look at messages since ${after.toISOString()}.
 

@@ -106,7 +106,7 @@ export default class Settings extends View {
           Input.new(this.roots).h(32).px(10).rounded(7).border_1().border_color(t.input).bg(t.popover).text_size(12.5),
           div().pt(4).text_size(11).text_color(t.dim).child("Comma separated. Empty: the folders of the repos open in Herdr."),
         ]))
-        .child(card("use", "Usage bars", "Plan limits at the foot of the sidebar. Claude's come from your Claude Code login in the Keychain.", undefined, null, [
+        .child(card("use", "Usage bars", "Plan limits at the foot of the sidebar. Claude's come from your Claude Code login (the Keychain on macOS).", undefined, null, [
           row("Claude Code", toggle("use-claude", d.usage.claude, () => { d.usage.claude = !d.usage.claude; })),
           row("Codex", toggle("use-codex", d.usage.codex, () => { d.usage.codex = !d.usage.codex; })),
         ])))
