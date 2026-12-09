@@ -9,8 +9,10 @@ agents on them; a summary of each task; a Board of all work; a standup draft; an
 ## What you see
 
 - Herdr's `main` look and structure, unchanged except as below: a 268 px sidebar (`spaces`, `agents`), a 42 px tab
-  bar, terminals as cards (8 px gap, 10 px corners, 30 px `pane` header, `accent` border on the focused one), a
-  28 px status bar. All colours come from `theme()`, so every theme works, light and dark.
+  bar, terminals in a flat sheet flush under the tab bar (8 px right margin, 1 px pane gaps, 6/18 px terminal
+  padding, 30 px `pane` header, `accent` border on the focused pane only when a tab has more than one), the side
+  panel flush beside them behind a 1 px divider (no top or bottom gutter), a 28 px status bar. All colours come
+  from `theme()`, so every theme works, light and dark.
 - **Tab bar**: at the left a two-way toggle, **Terminals | Board** (13 px icons, 24 px tall, `selected` when on),
   then the tabs (a Linear or Jira ID such as `ENG-412` in `accent` after a tab's name when its branch belongs to an
   issue), then `+` and panel buttons **Inbox · Linear · Jira · Tasks · Files · Changes**. Inbox carries a count in `blocked`.

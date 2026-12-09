@@ -117,7 +117,7 @@ export default class Jira extends View {
     const notice = this.notice(t);
     const refresh = () => setShared("cc.jira.request", Date.now());
 
-    return v_flex().id("cc-jira").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    return v_flex().id("cc-jira").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Active sprint"))
         .child(div().text_size(11).text_color(t.dim).child(issues.length ? String(issues.length) : ""))

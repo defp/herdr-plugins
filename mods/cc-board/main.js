@@ -145,7 +145,7 @@ export default class Board extends View {
         .when(actions.length > 0, (el) => el.child(h_flex().gap(5).flex_wrap().children(actions)));
     };
 
-    return v_flex().id("cc-board").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.canvas).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    return v_flex().id("cc-board").size_full().min_h(0).overflow_hidden().bg(t.canvas).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border).bg(t.background)
         .child(div().font_semibold().pr(6).child("Board"))
         .child(chip("all", "All")).children(roots.map((r) => chip(r, r.split("/").pop())))

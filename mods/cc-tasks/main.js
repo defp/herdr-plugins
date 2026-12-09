@@ -280,7 +280,7 @@ export default class Tasks extends View {
             .child(div().flex_none().text_color(t.working).child("!")).child(div().flex_1().min_w(0).child(r))))] : []),
       ];
 
-    return v_flex().id("cc-tasks").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    return v_flex().id("cc-tasks").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Tasks"))
         .child(div().text_size(11).text_color(t.dim).child(space?.name ?? "")))
