@@ -51,7 +51,7 @@ function editHooks(add) {
   const md = join(claudeDir, "CLAUDE.md");
   const text = existsSync(md) ? readFileSync(md, "utf8") : "";
   const has = text.includes(RULE_HEADING);
-  if (add && !has) { backup(md); writeFileSync(md, `${text}${text && !text.endsWith("\n") ? "\n" : ""}\n${RULE}`); console.log(`  added the task-notes rule to ${md}`); }
+  if (add && !has) { backup(md); writeFileSync(md, text ? `${text}${text.endsWith("\n") ? "" : "\n"}\n${RULE}` : RULE); console.log(`  added the task-notes rule to ${md}`); }
   if (!add && has) {
     backup(md);
     const heading = RULE_HEADING.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

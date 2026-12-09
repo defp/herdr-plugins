@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 const HOME = homedir();
 const APP = process.env.HERDR_APP_HOME || join(HOME, ".config", "herdr-app");
 const SELF = fileURLToPath(import.meta.url);
+// Claude Code installs to ~/.local/bin, which isn't always on PATH elsewhere.
+const CLAUDE = process.env.CLAUDE_BIN || (existsSync(join(HOME, ".local", "bin", "claude")) ? join(HOME, ".local", "bin", "claude") : "claude");
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const MODEL = "haiku";
 
@@ -179,7 +181,7 @@ function summarize(arg) {
     ].join("\n");
     const work = join(APP, "data", "cc-claude");
     mkdirSync(work, { recursive: true });
-    const r = spawnSync(join(HOME, ".local", "bin", "claude"), ["-p", prompt, "--model", MODEL, "--tools", "", "--output-format", "json",
+    const r = spawnSync(CLAUDE, ["-p", prompt, "--model", MODEL, "--tools", "", "--output-format", "json",
       "--json-schema", SCHEMA, "--no-session-persistence", "--max-budget-usd", "0.3"], { cwd: work, encoding: "utf8", timeout: 180_000, env: process.env });
     let s = null;
     try { s = JSON.parse(r.stdout).structured_output; } catch { /* reported below */ }
