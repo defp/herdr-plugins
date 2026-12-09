@@ -19,6 +19,14 @@ function find(node, id) {
   return null;
 }
 
+// A tab's own section of the space's notes file ("## <tab>"), or the whole file for an issue's notes.
+function notesSection(text, section) {
+  if (!text) return "";
+  if (!section) return text.trim();
+  const part = text.split(/\n(?=## )/).find((p) => p.startsWith(`## ${section}\n`));
+  return (part ? part.slice(`## ${section}`.length) : "").trim();
+}
+
 // Same rule as cc-task.mjs: the Linear issue on the branch, else the space and tab.
 function keyOf(branch, space, tab) {
   const issues = shared("cc.linear")?.issues ?? [];
@@ -88,10 +96,13 @@ export default class Tasks extends View {
     if (task.key in this.summaries) return;
     this.summaries[task.key] = { dir, loading: true };
     cx.spawn(async (cx) => {
-      const text = await readTextFile(`${dir}/.summary/${task.key}.json`, { on: task.machine }).catch(() => null);
+      const [text, md] = await Promise.all([
+        readTextFile(`${dir}/.summary/${task.key}.json`, { on: task.machine }).catch(() => null),
+        readTextFile(`${dir}/${task.file}`, { on: task.machine }).catch(() => null),
+      ]);
       let data = null;
       try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-      this.summaries[task.key] = { dir, data };
+      this.summaries[task.key] = { dir, data, notes: notesSection(md, task.issue ? null : task.tab.name) };
       cx.notify();
     });
   }
@@ -123,6 +134,13 @@ export default class Tasks extends View {
     });
   }
 
+  // The notes file in its own tab: nvim on it, with the repo as the folder. Agents keep the file, not the button.
+  openNotes(task) {
+    const dir = `${task.root}/.agents/tasks`;
+    exec("mkdir", ["-p", dir]);
+    run("terminal.open", { argv: ["nvim", `${dir}/${task.file}`], folder: task.root, place: "tab", name: `Notes: ${task.file.replace(/\.md$/, "")}` });
+  }
+
   render(cx) {
     const t = theme();
     const { space, list } = this.tasks(cx);
@@ -133,6 +151,7 @@ export default class Tasks extends View {
     this.current = task;
     for (const x of list) this.load(cx, x);
     const s = task ? this.summaries[task.key]?.data : null;
+    const notes = task ? this.summaries[task.key]?.notes : "";
     const changes = task ? this.changes[task.key] : null;
     const pr = task && (shared("cc.github")?.prs ?? []).find((p) => p.branch === task.branch);
     const snippet = task?.agent?.status === "blocked" ? (shared("cc.snippets") ?? {})[task.agent.address] : null;
@@ -163,7 +182,10 @@ export default class Tasks extends View {
           .child(div().text_size(11).font_semibold().text_color(t.blocked).child("WAITING ON YOU"))
           .child(div().text_size(12.5).child(snippet))
           .child(h_flex().child(button("tk-open", "Open", true, () => run("agent.focus", { terminal: task.agent.address }))))] : []),
-        ...(!s ? [div().text_size(12.5).text_color(t.dim).child("No summary yet. It appears after the agent's next turn that changes code.")] : [
+        ...(!s ? [notes ? v_flex().gap(3).child(label("NOTES"))
+            .children(notes.split("\n").filter((l) => l.trim()).map((l, n) => div().id(`nt-${n}`).text_size(12.5)
+              .text_color(/^#/.test(l) ? t.muted : t.foreground).child(l.replace(/^#+\s*/, ""))))
+          : div().text_size(12.5).text_color(t.dim).child("No notes yet. Open notes writes them; a summary appears after the agent's next turn that changes code.")] : [
           v_flex().gap(4).child(label("GOAL")).child(div().text_size(12.5).text_color(t.foreground).child(s.goal)),
           ...(s.steps?.length ? [v_flex().gap(3)
             .child(label("PLAN", s.planFile ? div().text_size(11).text_color(t.accent).truncate().child(s.planFile.split("/").pop()) : null))
@@ -199,6 +221,6 @@ export default class Tasks extends View {
       .when(Boolean(task), (el) => el.child(h_flex().flex_none().px(14).py(9).gap(8).items_center().border_t(1).border_color(t.border).bg(t.chrome)
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(s ? `Summary after ${s.turns} turn${s.turns === 1 ? "" : "s"}` : ""))
         .child(button("tk-diff", "Review diff", true, () => { run("tab.select", { id: task.tab.id }); run("layout.select", { stack: "panel-body", child: "changes" }); }))
-        .child(button("tk-notes", "Open notes", false, () => exec("open", [`${task.root}/.agents/tasks/${task.file}`])))));
+        .child(button("tk-notes", "Open notes", false, () => this.openNotes(task)))));
   }
 }

@@ -111,6 +111,9 @@ first; adding twice changes nothing; `--uninstall` takes them out):
 - `~/.claude/settings.json` Stop hook `cc-task.mjs hook`: after a turn that edited files, in a Herdr terminal only,
   starts a background Haiku run (about 1–2¢) that rewrites `.agents/tasks/.summary/<key>.json`. It returns at once.
 
+In the panel, **Open notes** opens that file in nvim, in a new tab of the space; until a summary exists for a tab,
+the panel shows that tab's section of the notes instead.
+
 
 ## Credits
 
