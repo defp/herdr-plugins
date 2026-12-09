@@ -140,13 +140,19 @@ export default class Tasks extends View {
     });
   }
 
-  // Your notes in their own tab: nvim on the file, with the tab's "## <tab>" section in it, and the repo as the folder.
+  // Your notes in their own tab: the settings' editor on the file, with the tab's "## <tab>" section in it, and the
+  // repo as the folder. `exec` replaces the shell Herdr starts programs under, so quitting the editor ends the
+  // terminal and its tab instead of leaving a shell behind.
   openNotes(cx, task) {
     const dir = `${task.root}/.agents/tasks`;
+    const editor = (shared("cc.settings")?.notes?.editor ?? "nvim").trim();
+    const command = (editor || "nvim").split(/\s+/);
+    const argv = command[0] === "exec" ? [...command] : ["exec", ...command];
+    argv.push(`${dir}/${task.file}`);
     cx.spawn(async () => {
       if (task.machine) await exec("mkdir", ["-p", dir], { on: task.machine }).catch(() => null);
       else await exec("node", [SCRIPT(), "notes", JSON.stringify({ root: task.root, file: task.file, section: task.section, heading: task.heading })]).catch(() => null);
-      run("terminal.open", { argv: ["nvim", `${dir}/${task.file}`], folder: task.root, place: "tab", name: `Notes: ${task.file.replace(/\.md$/, "")}` });
+      run("terminal.open", { argv, folder: task.root, place: "tab", name: `Notes: ${task.file.replace(/\.md$/, "")}` });
     });
   }
 

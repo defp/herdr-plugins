@@ -52,6 +52,7 @@ Claude runs off:
 | Slack sweep | **off**; when on, hourly, 09–19, Sonnet | 30–45¢ a run on Sonnet |
 | Standup draft | **off**; when on, 23:00 on weekdays, Sonnet | about 25¢ a run |
 | Repo folders | the folders of the repos open in Herdr | |
+| Notes editor | `nvim`; any command and arguments, the notes file goes last | free |
 | Usage bars | Claude Code and Codex | free |
 
 The dialog shows what a day costs at the settings you pick. Tokens are kept only in `command-center.json`
@@ -121,7 +122,8 @@ A task's notes live in `<repo>/.agents/tasks/<ISSUE>.md` when the branch belongs
 `<repo>/.agents/tasks/<space>.md` under a `## <tab>` section; `.agents/tasks/` goes into the repo's
 `.git/info/exclude`. The Tasks panel shows your notes and the summary together:
 
-- **Open notes** opens the file in nvim, in a new tab of the space, with the tab's section already in it.
+- **Open notes** opens the file in your editor (nvim by default; set the command in **Settings → Task notes**), in a new
+  tab of the space, with the tab's section already in it. Quitting the editor closes the tab.
 - **Summarize** reads the transcript of the agent running in the tab (Claude Code: the session `~/.claude/sessions`
   names for that terminal; pi: the newest session under `~/.pi/agent/sessions` for its folder) and has Haiku
   (about 1–2¢, 10–30 s) write `.agents/tasks/.summary/<key>.json`. Pressed again, it reads only what happened since

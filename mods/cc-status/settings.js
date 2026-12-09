@@ -8,6 +8,7 @@ export const JIRA_JQL = "assignee = currentUser() AND sprint in openSprints() OR
 
 export const DEFAULTS = {
   repoRoots: null, // null: the parent folders of the repos open in Herdr
+  notes: { editor: "nvim" }, // Open notes: the command and arguments; the notes file is appended
   github: { enabled: true, everyMin: 3, reviews: "direct" },
   linear: { enabled: true, everyMin: 15, hours: [7, 22], apiKey: "" },
   jira: { enabled: true, everyMin: 15, hours: [7, 22], site: "", email: "", apiToken: "", jql: JIRA_JQL },

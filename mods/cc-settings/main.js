@@ -28,7 +28,7 @@ export function dailyCost(s) {
 export default class Settings extends View {
   init(_props, cx) {
     const s = shared("cc.settings");
-    this.draft = s ? clone({ repoRoots: s.repoRoots, github: s.github, linear: s.linear,
+    this.draft = s ? clone({ repoRoots: s.repoRoots, notes: s.notes ?? { editor: "nvim" }, github: s.github, linear: s.linear,
       jira: s.jira ?? { enabled: false, everyMin: 15, hours: [7, 22], site: "", email: "", apiTokenSet: false, jql: JIRA_JQL },
       slack: s.slack, standup: s.standup, usage: s.usage }) : null;
     this.linearKey = InputState.new({ value: "", placeholder: s?.linear?.apiKeySet ? "Saved · leave blank to keep" : "lin_api_…" });
@@ -37,6 +37,7 @@ export default class Settings extends View {
     this.jiraToken = InputState.new({ value: "", placeholder: s?.jira?.apiTokenSet ? "Saved · leave blank to keep" : "ATATT…" });
     this.jiraJql = InputState.new({ value: s?.jira?.jql ?? JIRA_JQL, placeholder: JIRA_JQL });
     this.roots = InputState.new({ value: (s?.repoRoots ?? []).map(tilde).join(", "), placeholder: "Leave empty: the folders of the repos open in Herdr" });
+    this.editor = InputState.new({ value: s?.notes?.editor ?? "nvim", placeholder: "nvim" });
     this.handle = cx.focus_handle();
   }
 
@@ -51,6 +52,7 @@ export default class Settings extends View {
     jira.site = this.jiraSite.value().trim();
     jira.email = this.jiraEmail.value().trim();
     jira.jql = this.jiraJql.value().trim() || JIRA_JQL;
+    this.draft.notes = { ...this.draft.notes, editor: this.editor.value().trim() || "nvim" };
     setShared("cc.settings.update", { patch: { ...this.draft, linear, jira, repoRoots: roots.length ? roots : null }, at: Date.now() });
     closeOverlay(props()?.overlay);
   }
@@ -126,6 +128,9 @@ export default class Settings extends View {
           row("New day from", seg("su-cut", [17, 18, 19, 20].map((h) => ({ id: h, label: `${h}:00` })), d.standup.cutover, (v) => { d.standup.cutover = v; })),
           row("Weekends", seg("su-wk", [{ id: true, label: "Skip" }, { id: false, label: "Include" }], d.standup.weekdaysOnly, (v) => { d.standup.weekdaysOnly = v; })),
           row("Model", seg("su-model", MODELS, d.standup.model, (v) => { d.standup.model = v; })),
+        ]))
+        .child(card("notes", "Task notes", "The editor Open notes opens a task's notes file in, in a new tab of the space; quitting it closes the tab.", undefined, null, [
+          row("Editor", input(this.editor), "Command and arguments, space separated; the notes file goes last"),
         ]))
         .child(card("repos", "Repo folders", "Where Start from issue, the standup and the Board look for repos (three levels deep).", undefined, null, [
           Input.new(this.roots).h(32).px(10).rounded(7).border_1().border_color(t.input).bg(t.popover).text_size(12.5),
