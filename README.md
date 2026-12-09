@@ -18,7 +18,7 @@ separate Herdr window with its own home folder and herdr-core, so it never touch
 ## Install
 
 ```sh
-node install.mjs            # copy layouts/ and mods/cc-* into ~/.config/herdr-app, then check each mod
+node install.mjs            # copy layouts/, mods/cc-* and themes/*.json into ~/.config/herdr-app, then check each mod
 node install.mjs --switch   # and switch the window to it (⌘⇧L cycles back)
 node install.mjs --hooks    # also set up task notes (see below)
 node install.mjs --uninstall
@@ -27,6 +27,16 @@ node install.mjs --uninstall
 Edit here, then run `node install.mjs` again: Herdr reloads the mods in place. The installer only replaces folders
 it installed itself (marked `.cc-managed`), and binds ⌘⌥1 and ⌘⌥2 (Terminals, Board) and ⌘⌥I, ⌘⌥L, ⌘⌥T (Inbox,
 Linear, Tasks) in `keys.json`, leaving any key you already use.
+
+Themes are terminal palettes (`themes/<name>.json`: background, foreground, selection, cursor and the 16 `ansi`
+colours), installed into `themes/` next to your own. `catppuccin-latte` is a light one:
+
+```sh
+herdr-app do app.theme '{"name":"catppuccin-latte"}'   # app.theme with no name switches back
+```
+
+A theme you edited in `themes/` is kept as `<name>.json.before-command-center` when the installer replaces it, and
+`--uninstall` only deletes theme files still byte-for-byte the ones it copied.
 
 ## Settings
 
