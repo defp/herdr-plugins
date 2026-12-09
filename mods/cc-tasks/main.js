@@ -15,6 +15,17 @@ function ago(ms) {
   const m = Math.floor((Date.now() - ms) / 60_000);
   return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
 }
+// The wall-clock time a summary was written: today just the time, else the day before it.
+function at(ms) {
+  const d = new Date(ms), now = new Date();
+  const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (d.toDateString() === now.toDateString()) return time;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return `yesterday ${time}`;
+  const day = `${d.getMonth() + 1}/${d.getDate()}`;
+  return d.getFullYear() === now.getFullYear() ? `${day} ${time}` : `${d.getFullYear()}/${day} ${time}`;
+}
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) { const f = find(child, id); if (f) return f; }
@@ -49,6 +60,7 @@ export default class Tasks extends View {
     this.changes = {};
     this.watching = new Set();
     this.running = {};
+    this.clearing = {};
     this.message = {};
     this.selected = null;
     cx.timer.every(30_000, (cx) => { if (this.visible()) { this.loadChanges(cx, true); cx.notify(); } });
@@ -158,7 +170,7 @@ export default class Tasks extends View {
 
   // A Haiku run over the tab's agent's transcript, since the last summary (cc-task.mjs summarize): up to three minutes.
   summarize(cx, task, title) {
-    if (this.running[task.key] || !task.agent) return;
+    if (this.running[task.key] || this.clearing[task.key] || !task.agent) return;
     this.running[task.key] = true;
     delete this.message[task.key];
     cx.notify();
@@ -168,6 +180,24 @@ export default class Tasks extends View {
       const r = await exec("node", [SCRIPT(), "summarize", arg], { cwd: task.root, timeout: 240_000 }).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
       delete this.running[task.key];
       const said = (r.code === 0 ? r.stdout : r.stderr || r.stdout || "Summarize failed").trim().split("\n").pop();
+      if (said) this.message[task.key] = { text: said, error: r.code !== 0 };
+      delete this.summaries[task.key];
+      cx.notify();
+    });
+  }
+
+  // Deletes the stored summary (cc-task.mjs clear), so the panel shows the notes alone until Summarize runs again.
+  clear(cx, task) {
+    if (this.running[task.key] || this.clearing[task.key] || !this.summaries[task.key]?.data) return;
+    this.clearing[task.key] = true;
+    delete this.message[task.key];
+    this.summaries[task.key].data = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const arg = JSON.stringify({ root: task.root, key: task.key });
+      const r = await exec("node", [SCRIPT(), "clear", arg]).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+      delete this.clearing[task.key];
+      const said = (r.code === 0 ? r.stdout : r.stderr || r.stdout || "Couldn't clear the summary").trim().split("\n").pop();
       if (said) this.message[task.key] = { text: said, error: r.code !== 0 };
       delete this.summaries[task.key];
       cx.notify();
@@ -186,6 +216,7 @@ export default class Tasks extends View {
     const s = task ? this.summaries[task.key]?.data : null;
     const title = task ? task.issue?.title ?? s?.title ?? (task.section ? `${space.name} › ${task.tab.name}` : task.key) : "";
     const running = task && this.running[task.key];
+    const clearing = task && this.clearing[task.key];
     const message = task && this.message[task.key];
     const notes = task ? this.summaries[task.key]?.notes : "";
     const changes = task ? this.changes[task.key] : null;
@@ -214,7 +245,7 @@ export default class Tasks extends View {
       : [
         v_flex().gap(3)
           .child(div().text_size(15).font_semibold().child(title))
-          .child(div().text_size(11).text_color(t.dim).child(`.agents/tasks/${task.file}${s?.updatedAt ? ` · summarized ${ago(s.updatedAt)}` : ""}`)),
+          .child(div().text_size(11).text_color(t.dim).child(`.agents/tasks/${task.file}${s?.updatedAt ? ` · summarized ${ago(s.updatedAt)} at ${at(s.updatedAt)}` : ""}`)),
         ...(snippet ? [v_flex().p(10).gap(6).rounded(8).bg(t.raised).border_1().border_color(t.blocked)
           .child(div().text_size(11).font_semibold().text_color(t.blocked).child("WAITING ON YOU"))
           .child(div().text_size(12.5).child(snippet))
@@ -262,7 +293,8 @@ export default class Tasks extends View {
             : !task.agent ? "No agent in this tab to summarize"
             : task.machine ? "Summarize works on this computer's spaces only" : ""))
         .child(button("tk-diff", "Review diff", true, () => { run("tab.select", { id: task.tab.id }); run("layout.select", { stack: "panel-body", child: "changes" }); }))
-        .child(button("tk-sum", running ? "Summarizing…" : "Summarize", false, running || !task.agent || task.machine ? null : (cx) => this.summarize(cx, task, title)))
+        .child(button("tk-sum", running ? "Summarizing…" : "Summarize", false, running || clearing || !task.agent || task.machine ? null : (cx) => this.summarize(cx, task, title)))
+        .when(Boolean(s) && !clearing, (el) => el.child(button("tk-clear", "Clear", false, running || task.machine ? null : (cx) => this.clear(cx, task))))
         .child(button("tk-notes", "Open notes", false, (cx) => this.openNotes(cx, task)))));
   }
 }

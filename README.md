@@ -129,6 +129,8 @@ A task's notes live in `<repo>/.agents/tasks/<ISSUE>.md` when the branch belongs
   (about 1–2¢, 10–30 s) write `.agents/tasks/.summary/<key>.json`. Pressed again, it reads only what happened since
   the last summary and updates it. Codex, OpenCode and other agents aren't read yet, and remote spaces can't be
   summarized.
+- **Clear**, shown with a summary, deletes it and any `.error` file from a failed run; your notes stay, and the next
+  Summarize reads the whole transcript again.
 
 Nothing in `~/.claude` is changed for this.
 

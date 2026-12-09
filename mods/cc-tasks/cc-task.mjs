@@ -7,6 +7,7 @@
 //   cc-task.mjs notes <json>      create the panel's notes file and section: {root, file, section, heading}
 //   cc-task.mjs summarize <json>  summarize the tab's agent from its own transcript (Claude Code, pi):
 //                                 {root, key, file, section, title, branch, agent, cwd, terminal}
+//   cc-task.mjs clear <json>      delete the stored summary and its error: {root, key}
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -259,11 +260,19 @@ function summarize(arg) {
   }
 }
 
+function clear(arg) {
+  const t = JSON.parse(arg);
+  const dir = join(t.root, ".agents", "tasks", ".summary");
+  for (const f of [`${t.key}.json`, `${t.key}.error`]) rmSync(join(dir, f), { force: true });
+  console.log("Summary cleared.");
+}
+
 const [cmd, arg] = process.argv.slice(2);
 try {
   if (cmd === "notes") console.log(ensureNotes(JSON.parse(arg)));
   else if (cmd === "summarize") summarize(arg);
-  else console.log("usage: cc-task.mjs notes <json> | summarize <json>");
+  else if (cmd === "clear") clear(arg);
+  else console.log("usage: cc-task.mjs notes <json> | summarize <json> | clear <json>");
 } catch (e) {
   console.error(e.message);
   process.exitCode = 1;
