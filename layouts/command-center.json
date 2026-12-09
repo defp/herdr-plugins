@@ -186,6 +186,13 @@
                       }
                     },
                     {
+                      "id": "jira",
+                      "type": "block",
+                      "content": {
+                        "mod": "cc-jira"
+                      }
+                    },
+                    {
                       "id": "tasks",
                       "type": "block",
                       "content": {

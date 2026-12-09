@@ -2,15 +2,16 @@
 
 A [Herdr](https://herdr.dev) app layout for running many coding agents at once, built on Herdr's own `main`: the same
 spaces and agents sidebar, plus an **Inbox** of what needs you (blocked or finished agents, Slack asks, failed CI,
-review requests), your **Linear** issues linked to the agents working on them, a **Tasks** summary per issue, a
-**Board** of all work, a **standup** draft, and Claude Code and Codex **usage** bars.
+review requests), your **Linear** and **Jira** issues linked to the agents working on them, a **Tasks** summary per
+issue, a **Board** of all work, a **standup** draft, and Claude Code and Codex **usage** bars.
 
 ![Command Center: terminals with the Inbox](preview.png)
 
 ![The Board, with the Tasks panel](docs/board.png)
 
-Needs macOS (the Keychain, `pbcopy`), the Herdr app, Node, `gh` signed in, and Claude Code. Linear and Slack are
-read through the claude.ai connectors, so connect those in claude.ai if you want them.
+Needs macOS (the Keychain, `pbcopy`), the Herdr app, Node, `gh` signed in, and Claude Code. Linear is read with a
+personal API key and Jira with a site URL, email and API token; add them in **Settings**. Slack is read through the
+claude.ai Slack connector, so connect that in claude.ai if you want it.
 
 Both screenshots are made by `node scripts/preview.mjs` from made-up data (`scripts/preview/demo.json`) in a
 separate Herdr window with its own home folder and herdr-core, so it never touches your spaces or logins.
@@ -25,8 +26,8 @@ node install.mjs --uninstall
 ```
 
 Edit here, then run `node install.mjs` again: Herdr reloads the mods in place. The installer only replaces folders
-it installed itself (marked `.cc-managed`), and binds ⌘⌥1 and ⌘⌥2 (Terminals, Board) and ⌘⌥I, ⌘⌥L, ⌘⌥T (Inbox,
-Linear, Tasks) in `keys.json`, leaving any key you already use.
+it installed itself (marked `.cc-managed`), and binds ⌘⌥1 and ⌘⌥2 (Terminals, Board) and ⌘⌥I, ⌘⌥L, ⌘⌥J, ⌘⌥T (Inbox,
+Linear, Jira, Tasks) in `keys.json`, leaving any key you already use.
 
 Themes are terminal palettes (`themes/<name>.json`: background, foreground, selection, cursor and the 16 `ansi`
 colours), installed into `themes/` next to your own. `catppuccin-latte` is a light one:
@@ -41,44 +42,59 @@ A theme you edited in `themes/` is kept as `<name>.json.before-command-center` w
 ## Settings
 
 `~/.config/herdr-app/command-center.json`, edited from **Settings** in the status bar or by hand (read again each
-minute). The installer writes it only when it's missing. New installs start with the paid Claude runs off:
+minute; written with mode 600). The installer writes it only when it's missing. New installs start with the paid
+Claude runs off:
 
 | | Default | Cost |
 |---|---|---|
 | GitHub | on, every 3 min, review requests asked of you | free (`gh`) |
-| Linear | on, every 15 min, 07–22, Haiku | about 1¢ a run |
+| Linear | on, every 15 min, 07–22, personal API key | free (Linear API) |
+| Jira | on, every 15 min, 07–22, active sprint of your account | free (Jira Cloud API) |
 | Slack sweep | **off**; when on, hourly, 09–19, Sonnet | 30–45¢ a run on Sonnet |
 | Standup draft | **off**; when on, 23:00 on weekdays, Sonnet | about 25¢ a run |
 | Repo folders | the folders of the repos open in Herdr | |
 | Usage bars | Claude Code and Codex | free |
 
-The dialog shows what a day costs at the settings you pick. When the Linear or Slack connector isn't signed in, its
-panel says how to connect it (with **Check again** and **I don't use …**) and the scheduled runs wait instead of
-paying to fail; a free check of Claude Code's own "needs sign-in" list catches most of these first.
+The dialog shows what a day costs at the settings you pick. Tokens are kept only in `command-center.json`
+(mode 600). The dialog's update request transiently carries them in shared state (and so in `shared.json` on disk);
+cc-status scrubs that request as soon as it reads it, and the shared settings every mod sees carry just
+`apiKeySet` / `apiTokenSet`. If cc-status stops or crashes first, the next run scrubs it and that save must be
+entered again. When Linear has no API key, or Jira is missing its site, email or token, its panel says what to add
+(with **Open settings** and **I don't use …**) and its scheduled reads wait. Slack still shows its connector's
+Connect message when signed out; a free check of Claude Code's "needs sign-in" list catches most of those first.
+
+Jira's **Sprint JQL** defaults to `assignee = currentUser() AND sprint in openSprints() ORDER BY rank ASC`; use
+`sprint in openSprints() ORDER BY rank ASC` for the whole team's sprint.
 
 ## What's in it
 
 | Mod | Where | What it does |
 |---|---|---|
-| `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and Inbox · Linear · Tasks · Files · Changes buttons (⌘⌥I, ⌘⌥L, ⌘⌥T), the Inbox count and each tab's Linear issue |
-| `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear issue and PR joined by branch) in Needs you, In progress, In review and Todo; filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear |
+| `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and Inbox · Linear · Jira · Tasks · Files · Changes buttons (⌘⌥I, ⌘⌥L, ⌘⌥J, ⌘⌥T), the Inbox count and each tab's Linear or Jira issue |
+| `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear or Jira issue and PR joined by branch) in Needs you, In progress, In review and Todo; filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear/Jira |
 | `cc-inbox` | side panel | Blocked agents with their prompt, finished agents, Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
 | `cc-linear` | side panel | Your open Linear issues by state, each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
-| `cc-start` | dialog | Start from issue: a new worktree on Linear's branch name, next to the repo as `<repo>-<issue id>` (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (description and comments, read from Linear as the dialog opens: about 10 s and half a cent), and optionally move the issue to In Progress |
+| `cc-jira` | side panel | Your active sprint's Jira issues by status (Done folded), each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
+| `cc-start` | dialog | Start from issue: a new worktree on the issue's branch name, next to the repo as `<repo>-<issue id>` (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (description and comments, read from the Linear or Jira API as the dialog opens), and optionally move the issue to In Progress |
 | `cc-tasks` | side panel | For each tab of the shown space: goal, plan, decisions, assumptions, what's not done (from `.agents/tasks/`), plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
 | `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
 | `cc-usage` | sidebar foot | Claude Code and Codex plan usage: a bar per limit window with its reset time; amber from 70%, red from 90%; click to refresh |
-| `cc-status` | status bar | Status bar, and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear` and `cc.slack` to shared state |
+| `cc-status` | status bar | Status bar, and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear`, `cc.jira` and `cc.slack` to shared state |
 
 What it runs: `git rev-parse` once per folder, `gh pr view` for each local space's feature branch every 3 minutes,
 `gh search prs user-review-requested:@me` every 5, and `hc read` once when an agent becomes blocked. Remote spaces
 and `main`/`master` branches are skipped. Click the GitHub time in the status bar to check now.
 
-Linear is read through the claude.ai Linear connector: a headless `claude -p` (read-only tools, $0.50 cap) on the
-schedule in settings, or when you click refresh. Moving an issue to In
-Progress is a second run with Linear's update tools, only when you tick it in Start from issue. The runs work in
-`~/.config/herdr-app/data/cc-claude` and keep no session.
+Linear is read from `https://api.linear.app/graphql` with your personal API key on the schedule in settings, or
+when you click refresh. Moving an issue to In Progress is one `issueUpdate` mutation, only when you tick it in Start
+from issue. Jira is read from the Jira Cloud REST API (`/rest/api/3/search/jql`) with your site, email and API
+token, for the active sprint; Start's Move to In Progress follows the issue's workflow transition to the first
+started status. Neither call costs anything, and neither goes through Claude.
+
+Jira's panel groups the sprint by status (completed statuses folded), and the Board
+takes the sprint's issues for its Todo, In progress and In review columns, linked to tabs by the issue key in the
+branch name.
 
 Slack: a headless sweep of your DMs and @-mentions since the last sweep, on the schedule in settings, or Check now
 in the Inbox. Read-only Slack tools only; it never posts. It also marks earlier
@@ -103,7 +119,7 @@ the newest session log under `~/.codex/sessions`, so they update when Codex runs
 ## Task notes
 
 `mods/cc-tasks/cc-task.mjs` decides where a task's notes live: `<repo>/.agents/tasks/<ISSUE>.md` when the branch belongs
-to a Linear issue, else `<repo>/.agents/tasks/<space>.md` with a `## <tab>` section. It adds `.agents/tasks/` to the
+to a Linear or Jira issue, else `<repo>/.agents/tasks/<space>.md` with a `## <tab>` section. It adds `.agents/tasks/` to the
 repo's `.git/info/exclude`. `node install.mjs --hooks` sets up the two pieces that use it (backing up both files
 first; adding twice changes nothing; `--uninstall` takes them out):
 

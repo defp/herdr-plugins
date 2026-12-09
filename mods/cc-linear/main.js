@@ -27,30 +27,33 @@ export default class Linear extends View {
   init(_props, cx) {
     this.showBacklog = localStorage.getItem("backlog") === "1";
     cx.timer.every(60_000, (cx) => cx.notify());
-    // First look, or a connector that wasn't connected last time: check once (scheduled checks wait meanwhile).
+    // First look, or a request that failed last time: check once (scheduled checks wait meanwhile).
     const l = shared("cc.linear") ?? {};
-    if (shared("cc.settings")?.linear?.enabled !== false && (!l.at || l.notConnected) && !l.running && Date.now() - (l.failedAt ?? 0) > 5 * 60_000)
+    const ready = Boolean(shared("cc.settings")?.linear?.apiKeySet);
+    if (shared("cc.settings")?.linear?.enabled !== false && ready && (!l.at || l.error) && !l.running && Date.now() - (l.failedAt ?? 0) > 5 * 60_000)
       setShared("cc.linear.request", Date.now());
   }
 
-  // Off in settings, or the connector isn't signed in: a message with what to do, instead of an empty list.
+  // Off in settings, or no API token: a message with what to do, instead of an empty list.
   notice(t, data) {
-    const enabled = shared("cc.settings")?.linear?.enabled !== false;
-    const settings = (p) => setShared("cc.settings.update", { patch: p, at: Date.now() });
+    const settings = shared("cc.settings");
+    if (!settings) return null;
+    const enabled = settings.linear?.enabled !== false;
+    const patchSettings = (p) => setShared("cc.settings.update", { patch: p, at: Date.now() });
     const button = (id, label, primary, action) => div().id(id).px(12).py(5).rounded(6).text_size(12).font_medium().border_1()
       .border_color(primary ? t.solid : t.border).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
       .hover((s) => s.opacity(0.85)).on_click(() => action()).child(label);
     if (!enabled) return v_flex().p(24).gap(10).items_center()
       .child(div().text_color(t.muted).child("Linear is off"))
-      .child(button("lin-on", "Turn it on", true, () => settings({ linear: { enabled: true } })));
-    if (!data.notConnected) return null;
+      .child(button("lin-on", "Turn it on", true, () => patchSettings({ linear: { enabled: true } })));
+    if (settings.demo || settings.linear?.apiKeySet) return null;
     return v_flex().p(20).gap(10)
-      .child(div().font_semibold().child("Connect Linear to see your tickets"))
+      .child(div().font_semibold().child("Add your Linear API token"))
       .child(div().text_size(12.5).text_color(t.muted).line_height(1.5).child(
-        "Your issues are read through Claude's Linear connector. In claude.ai, open Settings → Connectors → Linear and connect it, then check again."))
+        "Your issues are read from Linear's API. Create a personal API key in linear.app → Settings → Security & access → Personal API keys, then paste it in Settings."))
       .child(h_flex().gap(8).pt(4)
-        .child(button("lin-check", data.running ? "Checking…" : "Check again", true, () => !data.running && setShared("cc.linear.request", Date.now())))
-        .child(button("lin-off", "I don't use Linear", false, () => settings({ linear: { enabled: false } }))));
+        .child(button("lin-settings", "Open settings", true, () => openOverlay({ mod: "cc-settings", kind: "dialog", width: 640, height: 0.95 })))
+        .child(button("lin-off", "I don't use Linear", false, () => patchSettings({ linear: { enabled: false } }))));
   }
 
   render() {

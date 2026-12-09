@@ -1,0 +1,88 @@
+// Linear through its GraphQL API, with a personal API key from Settings → Security & access → Personal API keys.
+// Reads are scheduled by cc-status; moveToStarted runs only when Start from issue ticks "Move to In Progress".
+
+const ENDPOINT = "https://api.linear.app/graphql";
+const OPEN = new Set(["triage", "backlog", "unstarted", "started"]);
+const FIELDS = "identifier title url description priority branchName state { name type } project { name } cycle { name }";
+
+async function gql(key, query, variables = {}) {
+  if (!key) throw Object.assign(new Error("No Linear API key"), { notConfigured: true });
+  const res = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { Authorization: key, "Content-Type": "application/json", "User-Agent": "herdr-command-center" },
+    body: JSON.stringify({ query, variables }),
+  });
+  let body = null;
+  try { body = await res.json(); } catch {}
+  if (!res.ok) throw new Error(`Linear answered ${res.status}${body?.errors?.[0]?.message ? `: ${body.errors[0].message}` : ""}`);
+  if (body?.errors?.length) throw new Error(body.errors[0].message);
+  if (!body?.data) throw new Error("Linear returned no data");
+  return body.data;
+}
+
+function shape(n) {
+  return {
+    provider: "linear",
+    identifier: n.identifier,
+    title: n.title,
+    state: n.state?.name ?? "",
+    stateType: n.state?.type ?? "unstarted",
+    priority: n.priority ?? 0,
+    url: n.url,
+    branchName: n.branchName ?? "",
+    description: (n.description ?? "").slice(0, 600),
+    cycle: n.cycle?.name ?? "",
+    project: n.project?.name ?? "",
+  };
+}
+
+// Every issue assigned to me that isn't completed or canceled. completed/canceled are filtered here, not in the
+// query, so a Linear schema change in the filter can't empty the list.
+export async function openIssues(key) {
+  const nodes = [];
+  let after = null;
+  for (let page = 0; page < 3; page++) {
+    const data = await gql(key, `query($after: String) {
+      viewer { assignedIssues(first: 100, after: $after) {
+        nodes { ${FIELDS} }
+        pageInfo { hasNextPage endCursor }
+      } }
+    }`, { after });
+    const list = data.viewer?.assignedIssues;
+    nodes.push(...(list?.nodes ?? []));
+    if (!list?.pageInfo?.hasNextPage) break;
+    after = list.pageInfo.endCursor;
+  }
+  return nodes.filter((n) => OPEN.has(n.state?.type)).map(shape);
+}
+
+export async function fullIssue(key, id) {
+  const data = await gql(key, `query($id: String!) {
+    issue(id: $id) {
+      description
+      comments(first: 100) { nodes { body createdAt user { name } } pageInfo { hasNextPage } }
+    }
+  }`, { id });
+  const issue = data.issue;
+  if (!issue) throw new Error("Linear didn't return the issue");
+  return {
+    description: issue.description ?? "",
+    comments: (issue.comments?.nodes ?? []).map((c) => ({ body: c.body ?? "", createdAt: c.createdAt, author: { name: c.user?.name ?? "" } })),
+    partial: Boolean(issue.comments?.pageInfo?.hasNextPage),
+  };
+}
+
+export async function moveToStarted(key, id) {
+  const data = await gql(key, `query($id: String!) {
+    issue(id: $id) { id team { states(first: 50) { nodes { id name type position } } } }
+  }`, { id });
+  const issue = data.issue;
+  if (!issue) throw new Error("Linear didn't return the issue");
+  const target = (issue.team?.states?.nodes ?? []).filter((s) => s.type === "started").sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
+  if (!target) throw new Error("no started state on its team");
+  const out = await gql(key, `mutation($id: String!, $input: IssueUpdateInput!) {
+    issueUpdate(id: $id, input: $input) { success }
+  }`, { id: issue.id, input: { stateId: target.id } });
+  if (!out.issueUpdate?.success) throw new Error("Linear didn't apply the change");
+  return target.name;
+}

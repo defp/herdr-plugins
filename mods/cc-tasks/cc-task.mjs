@@ -39,14 +39,15 @@ function where(terminal) {
   return parts.length >= 2 ? { space: parts.slice(0, -1).join(" / "), tab: parts.at(-1) } : null;
 }
 
-// The Linear issue a branch belongs to: Linear's branch name, or an identifier of a team you have issues in.
+// The Linear or Jira issue a branch belongs to: its branch name, or an identifier of a team/project you have issues in.
 function issueOf(branch) {
   if (!branch) return null;
-  const issues = readJson(join(APP, "shared.json"))?.["cc.linear"]?.issues ?? [];
+  const shared = readJson(join(APP, "shared.json")) ?? {};
+  const issues = [...(shared["cc.linear"]?.issues ?? []), ...(shared["cc.jira"]?.issues ?? [])];
   const b = branch.toLowerCase();
   const hit = issues.find((i) => b === (i.branchName ?? "").toLowerCase() || b.includes(i.identifier.toLowerCase()));
   if (hit) return { id: hit.identifier, title: hit.title };
-  const teams = [...new Set(issues.map((i) => i.identifier.split("-")[0].toLowerCase()))];
+  const teams = [...new Set(issues.map((i) => i.identifier.split("-")[0].toLowerCase()))].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const m = teams.length ? b.match(new RegExp(`(?:^|[^a-z])(${teams.join("|")})-(\\d+)`)) : null;
   return m ? { id: `${m[1].toUpperCase()}-${m[2]}`, title: null } : null;
 }

@@ -4,10 +4,13 @@
 
 import * as fs from "fs/promises";
 
+export const JIRA_JQL = "assignee = currentUser() AND sprint in openSprints() ORDER BY rank ASC";
+
 export const DEFAULTS = {
   repoRoots: null, // null: the parent folders of the repos open in Herdr
   github: { enabled: true, everyMin: 3, reviews: "direct" },
-  linear: { enabled: true, everyMin: 15, hours: [7, 22], model: "haiku" },
+  linear: { enabled: true, everyMin: 15, hours: [7, 22], apiKey: "" },
+  jira: { enabled: true, everyMin: 15, hours: [7, 22], site: "", email: "", apiToken: "", jql: JIRA_JQL },
   slack: { enabled: false, everyMin: 60, hours: [9, 19], model: "sonnet" },
   standup: { enabled: false, times: [23], weekdaysOnly: true, cutover: 18, model: "sonnet" },
   usage: { claude: true, codex: true },

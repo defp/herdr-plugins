@@ -27,13 +27,13 @@ function notesSection(text, section) {
   return (part ? part.slice(`## ${section}`.length) : "").trim();
 }
 
-// Same rule as cc-task.mjs: the Linear issue on the branch, else the space and tab.
+// Same rule as cc-task.mjs: the Linear or Jira issue on the branch, else the space and tab.
 function keyOf(branch, space, tab) {
-  const issues = shared("cc.linear")?.issues ?? [];
+  const issues = [...(shared("cc.linear")?.issues ?? []), ...(shared("cc.jira")?.issues ?? [])];
   const b = (branch ?? "").toLowerCase();
   const hit = b && issues.find((i) => b === (i.branchName ?? "").toLowerCase() || b.includes(i.identifier.toLowerCase()));
   if (hit) return { key: hit.identifier, issue: hit, file: `${hit.identifier}.md` };
-  const teams = [...new Set(issues.map((i) => i.identifier.split("-")[0].toLowerCase()))];
+  const teams = [...new Set(issues.map((i) => i.identifier.split("-")[0].toLowerCase()))].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const m = b && teams.length ? b.match(new RegExp(`(?:^|[^a-z])(${teams.join("|")})-(\\d+)`)) : null;
   if (m) { const id = `${m[1].toUpperCase()}-${m[2]}`; return { key: id, issue: null, file: `${id}.md` }; }
   return { key: `${slug(space.name)}--${slug(tab.name)}`, issue: null, file: `${slug(space.name)}.md` };

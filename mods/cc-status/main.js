@@ -8,6 +8,8 @@ import { STANDUP_TIMEOUT, STANDUP_TOOLS, STANDUP_SCHEMA, ASK_SCHEMA, windowFor, 
   toBullets, toText, remember, applyEdit, askPrompt, applyAsk } from "./standup.js";
 import * as fs from "fs/promises";
 import { USAGE_EVERY, claudeUsage, codexUsage, backoff } from "./usage.js";
+import { openIssues, moveToStarted as linearMove } from "./linear.js";
+import { sprintIssues, moveToStarted as jiraMove } from "./jira.js";
 import { withDefaults, patch, loadSettings, saveSettings, inHours } from "./settings.js";
 
 // Claude Code installs to ~/.local/bin, which a GUI-launched app often lacks on PATH; elsewhere it's on PATH.
@@ -18,8 +20,8 @@ function claudeBin() {
   return claudePath;
 }
 
-// Claude Code lists connectors that need a sign-in here: a free way to know Linear or Slack isn't connected
-// before paying for a run that would find out. Not an official interface, so it's only a hint.
+// Claude Code lists connectors that need a sign-in here: a free way to know Slack isn't connected before
+// paying for a run that would find out. Not an official interface, so it's only a hint.
 async function needsAuth(name) {
   try { return Object.keys(JSON.parse(await fs.readFile(`${home()}/.claude/mcp-needs-auth-cache.json`, "utf8"))).some((k) => k.includes(name)); }
   catch { return false; }
@@ -34,27 +36,8 @@ function find(node, id) {
 // Built-in tools these runs never need: connectors do the reading. ToolSearch stays, so the connector tools load.
 const OFF_TOOLS = "Bash,Edit,Read,Write,Agent,ListAgents,ScheduleWakeup,ShareOnboardingGuide,Skill,ReportFindings,Workflow,CronCreate,CronDelete,CronList,DesignSync,EnterWorktree,ExitWorktree,LSP,McpTaskCheck,Monitor,NotebookEdit,PublishPlugin,PushNotification,RemoteTrigger,SendMessage,TaskStop,WebSearch,advisor";
 
-// Linear goes through the claude.ai connector in a headless claude run, so it's slow and costs a little:
-// on settings' schedule (linear.everyMin, linear.hours), or when asked (cc.linear.request).
-const LINEAR_TIMEOUT = 240_000;
-const LINEAR_READ = ["mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_teams", "mcp__claude_ai_Linear__get_user", "mcp__claude_ai_Linear__whoami"];
-const LINEAR_WRITE = ["mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_issue_statuses", "mcp__claude_ai_Linear__save_issue"];
-const LINEAR_SCHEMA = JSON.stringify({
-  type: "object", required: ["issues", "error", "connected"],
-  properties: {
-    error: { type: "string" }, connected: { type: "boolean" },
-    issues: { type: "array", items: { type: "object", required: ["identifier", "title", "state", "stateType", "url"], properties: {
-      identifier: { type: "string" }, title: { type: "string" }, state: { type: "string" }, stateType: { type: "string" },
-      priority: { type: "number" }, url: { type: "string" }, branchName: { type: "string" }, description: { type: "string" },
-      cycle: { type: "string" }, project: { type: "string" } } } },
-  },
-});
-const LINEAR_PROMPT = `List every Linear issue assigned to me that is not completed or canceled.
-For each issue: identifier, title, state name, state type (backlog, unstarted, started or triage), priority number (0 none, 1 urgent, 2 high, 3 medium, 4 low), url, gitBranchName as branchName, the first 600 characters of the description, cycle name, project name.
-Read only: never create, change or comment on anything.
-connected: false when no Linear tools are available or they say I need to sign in; then return an empty list.
-If the Linear tools are there but keep failing, return an empty list and one short reason in error; otherwise error is "".`;
-
+// Linear and Jira are read straight from their APIs with the tokens in settings, so a read costs nothing and
+// can run often: on settings' schedule, or when asked (cc.linear.request, cc.jira.request).
 const REVIEWS_EVERY = 5 * 60_000;
 const DEFAULT_BRANCHES = new Set(["main", "master", "develop", "trunk"]);
 const FAILED = new Set(["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "ERROR", "STARTUP_FAILURE"]);
@@ -97,7 +80,9 @@ export default class CcStatus extends View {
     this.error = null;
     this.reading = new Set();
     this.linearBusy = false;
+    this.jiraBusy = false;
     this.handled = { request: shared("cc.linear.request") ?? 0, move: shared("cc.linear.move")?.at ?? 0,
+      jiraRequest: shared("cc.jira.request") ?? 0, jiraMove: shared("cc.jira.move")?.at ?? 0,
       slackRequest: shared("cc.slack.request") ?? 0, slackAction: shared("cc.slack.action")?.at ?? 0 };
     this.slackBusy = false;
     this.slackPath = `${appHome()}/data/cc-slack/state.json`;
@@ -109,12 +94,18 @@ export default class CcStatus extends View {
     this.su = {};
     this.suQueue = Promise.resolve();
     this.settings = withDefaults({});
+    this.settingsLoaded = false;
     this.settingsPath = `${appHome()}/command-center.json`;
     this.handled.settings = shared("cc.settings.update")?.at ?? 0;
     // Settings first, then what the last sweep saved (dropping a "running" left by a build replaced mid-sweep).
     // Only then the first tick: before this, the schedule would think Slack was never swept.
     cx.spawn(async (cx) => {
+      // Never keep a secret-bearing settings update in shared state. A patch saved just before a reload is
+      // dropped on purpose: applying it before the file is read could overwrite the credentials file.
+      const pending = shared("cc.settings.update");
       await this.readSettings();
+      this.settingsLoaded = true;
+      if (pending && shared("cc.settings.update")?.at === pending.at) setShared("cc.settings.update", { at: pending.at ?? 0 });
       if (this.settings.demo) { await this.loadDemo(); return; }
       await this.slackChange(() => ({ running: false }));
       try { this.su = JSON.parse(await fs.readFile(this.standupPath, "utf8")); } catch { this.su = {}; }
@@ -128,6 +119,7 @@ export default class CcStatus extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "linear") this.linear(cx, true);
+        if (c === "jira") this.jira(cx, true);
         if (c === "github") this.refresh(cx, true);
         if (c === "slack") this.slack(cx, true);
         if (c === "standup") this.standup(cx);
@@ -179,8 +171,12 @@ export default class CcStatus extends View {
   }
 
   // What every mod reads: the settings, plus `roots` (repoRoots, or the parents of the repos open in Herdr).
+  // Tokens stay out of shared state (and so out of shared.json on disk); the dialog sees only whether one is set.
   publishSettings() {
-    const next = { ...this.settings, roots: this.settings.repoRoots ?? this.autoRoots ?? [], file: this.settingsPath, fileError: this.settingsError ?? null };
+    const { apiKey, ...linear } = this.settings.linear ?? {};
+    const { apiToken, ...jira } = this.settings.jira ?? {};
+    const next = { ...this.settings, linear: { ...linear, apiKeySet: Boolean(apiKey) }, jira: { ...jira, apiTokenSet: Boolean(apiToken) },
+      roots: this.settings.repoRoots ?? this.autoRoots ?? [], file: this.settingsPath, fileError: this.settingsError ?? null };
     if (!same(next, shared("cc.settings"))) setShared("cc.settings", next);
   }
 
@@ -218,10 +214,14 @@ export default class CcStatus extends View {
     cx.spawn(async () => { await this.readSettings(); if (!st.repoRoots) await this.findAutoRoots(); });
     this.usage(cx);
     if (st.github.enabled && now - this.lastRun >= st.github.everyMin * 60_000) this.refresh(cx, false);
-    // While a connector isn't connected, scheduled runs wait; opening the panel or Check again asks.
+    // While there's no token, scheduled reads wait; opening the panel or Check again asks.
     const l = shared("cc.linear") ?? {};
-    if (st.linear.enabled && !l.notConnected && inHours(hour, st.linear.hours)
+    if (st.linear.enabled && st.linear.apiKey && !l.notConfigured && inHours(hour, st.linear.hours)
       && now - Math.max(l.at ?? 0, l.failedAt ?? 0, this.linearStarted ?? 0) >= st.linear.everyMin * 60_000) this.linear(cx);
+    // Jira with no site, email or token can't run: the panel asks for them instead of failing every interval.
+    const j = shared("cc.jira") ?? {};
+    if (st.jira.enabled && st.jira.site && st.jira.email && st.jira.apiToken && !j.notConfigured && inHours(hour, st.jira.hours)
+      && now - Math.max(j.at ?? 0, j.failedAt ?? 0, this.jiraStarted ?? 0) >= st.jira.everyMin * 60_000) this.jira(cx);
     // this.slackStarted also counts: a sweep whose result failed to save must not rerun every minute.
     const sl = shared("cc.slack") ?? {};
     if (st.slack.enabled && !sl.notConnected && inHours(hour, st.slack.hours)
@@ -386,29 +386,26 @@ export default class CcStatus extends View {
     });
   }
 
-  // forced: you asked (panel, Check again, status bar), so it runs even when Claude Code says Linear needs a sign-in.
+  // forced: you asked (panel, Check again, status bar); the API is free, so it just skips the schedule.
   linear(cx, forced = false) {
     if (this.linearBusy) return;
     this.linearBusy = true;
     this.linearStarted = Date.now();
     cx.spawn(async (cx) => {
       const prev = shared("cc.linear") ?? {};
-      if (!forced && await needsAuth("Linear")) {
-        setShared("cc.linear", { ...prev, running: false, notConnected: true, error: null, failedAt: Date.now() });
+      const key = this.settings.linear?.apiKey;
+      if (!key) {
+        setShared("cc.linear", { ...prev, running: false, notConfigured: true, failedAt: Date.now() });
         this.linearBusy = false;
         return;
       }
-      setShared("cc.linear", { ...prev, running: true });
+      setShared("cc.linear", { ...prev, running: true, notConfigured: false });
       try {
-        const r = await this.claude(LINEAR_PROMPT, LINEAR_READ, ["--json-schema", LINEAR_SCHEMA], LINEAR_TIMEOUT, this.settings.linear.model);
-        const out = JSON.parse(r.stdout || "{}");
-        const s = out.structured_output;
-        if (!s) throw new Error(String(out.result || r.stderr || `claude exited ${r.code}`).split("\n")[0]);
-        if (s.connected === false) setShared("cc.linear", { ...prev, running: false, notConnected: true, error: null, failedAt: Date.now() });
-        else if (s.error) setShared("cc.linear", { ...prev, running: false, notConnected: false, error: s.error, failedAt: Date.now() });
-        else setShared("cc.linear", { issues: s.issues, at: Date.now(), running: false, notConnected: false, error: null });
+        const issues = await openIssues(key);
+        setShared("cc.linear", { issues, at: Date.now(), running: false, notConfigured: false, error: null });
       } catch (e) {
-        setShared("cc.linear", { ...prev, running: false, error: String(e?.message ?? e).slice(0, 160), failedAt: Date.now() });
+        // Keep the last good list: cc-tasks and cc-tabs derive notes files and links from it.
+        setShared("cc.linear", { ...prev, running: false, notConfigured: Boolean(e?.notConfigured), error: String(e?.message ?? e).slice(0, 160), failedAt: Date.now() });
       } finally {
         this.linearBusy = false;
         cx.notify();
@@ -416,15 +413,46 @@ export default class CcStatus extends View {
     });
   }
 
-  // Start from issue asks for this; the dialog closes before a headless run could finish.
-  moveToStarted(cx, identifier) {
+  jira(cx, forced = false) {
+    if (this.jiraBusy) return;
+    this.jiraBusy = true;
+    this.jiraStarted = Date.now();
     cx.spawn(async (cx) => {
-      const prompt = `Move Linear issue ${identifier} to its team's "In Progress" state (or the team's first state of type started). Change nothing else: no comments, no other fields. Reply with one short sentence.`;
-      const r = await this.claude(prompt, LINEAR_WRITE, [], 180_000).catch((e) => ({ code: 1, stdout: "", stderr: String(e) }));
-      let ok = r.code === 0, text = "";
-      try { const o = JSON.parse(r.stdout); ok = ok && !o.is_error; text = o.result ?? ""; } catch { ok = false; }
-      notify({ title: ok ? `${identifier} moved to In Progress` : `Couldn't move ${identifier}`, body: ok ? undefined : (text || r.stderr || "").slice(0, 160), level: ok ? "success" : "warning" });
-      this.linear(cx);
+      const prev = shared("cc.jira") ?? {};
+      const cfg = this.settings.jira ?? {};
+      if (!cfg.site || !cfg.email || !cfg.apiToken) {
+        setShared("cc.jira", { ...prev, running: false, notConfigured: true, failedAt: Date.now() });
+        this.jiraBusy = false;
+        return;
+      }
+      setShared("cc.jira", { ...prev, running: true, notConfigured: false });
+      try {
+        const issues = await sprintIssues(cfg);
+        setShared("cc.jira", { issues, at: Date.now(), running: false, notConfigured: false, error: null });
+      } catch (e) {
+        setShared("cc.jira", { ...prev, running: false, notConfigured: Boolean(e?.notConfigured), error: String(e?.message ?? e).slice(0, 160), failedAt: Date.now() });
+      } finally {
+        this.jiraBusy = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // Start from issue asks for this once the dialog has closed.
+  moveIssue(cx, move) {
+    const provider = move.provider === "jira" ? "jira" : "linear";
+    cx.spawn(async (cx) => {
+      let ok = false, text = "";
+      try {
+        text = provider === "jira"
+          ? await jiraMove(this.settings.jira, move.identifier)
+          : await linearMove(this.settings.linear?.apiKey, move.identifier);
+        ok = true;
+      } catch (e) {
+        text = String(e?.message ?? e);
+      }
+      notify({ title: ok ? `${move.identifier} moved to ${text || "In Progress"}` : `Couldn't move ${move.identifier}`, body: ok ? undefined : text.slice(0, 160), level: ok ? "success" : "warning" });
+      if (provider === "jira") this.jira(cx); else this.linear(cx);
     });
   }
 
@@ -432,19 +460,33 @@ export default class CcStatus extends View {
     if (this.settings.demo) return;
     // Settings changes from the dialog or the Start dialog: merged, saved, published.
     const up = shared("cc.settings.update");
-    if (up?.at > this.handled.settings) {
+    if (this.settingsLoaded && up?.at > this.handled.settings) {
       this.handled.settings = up.at;
-      const next = patch(this.settings, up.patch);
-      cx.spawn(async () => {
-        try { await saveSettings(this.settingsPath, next); this.settings = next; this.settingsError = null; }
-        catch (e) { this.settingsError = String(e?.message ?? e); }
-        this.publishSettings();
-        if (!next.repoRoots) await this.findAutoRoots();
-      });
+      if (up.patch) {
+        const next = patch(this.settings, up.patch);
+        setShared("cc.settings.update", { at: up.at });
+        cx.spawn(async (cx) => {
+          try { await saveSettings(this.settingsPath, next); await exec("chmod", ["600", this.settingsPath]).catch(() => {}); this.settings = next; this.settingsError = null; }
+          catch (e) { this.settingsError = String(e?.message ?? e); }
+          this.publishSettings();
+          if (!next.repoRoots) await this.findAutoRoots();
+          if (up.patch?.linear) {
+            if (next.linear.enabled === false) setShared("cc.linear", { issues: [], at: null, running: false, error: null, notConfigured: false });
+            else if (next.linear.apiKey) this.linear(cx, true);
+          }
+          if (up.patch?.jira) {
+            if (next.jira.enabled === false) setShared("cc.jira", { issues: [], at: null, running: false, error: null, notConfigured: false });
+            else if (next.jira.site && next.jira.email && next.jira.apiToken) this.jira(cx, true);
+          }
+        });
+      }
     }
     const request = shared("cc.linear.request") ?? 0, move = shared("cc.linear.move");
     if (request > this.handled.request) { this.handled.request = request; this.linear(cx, true); }
-    if (move?.at > this.handled.move) { this.handled.move = move.at; this.moveToStarted(cx, move.identifier); }
+    if (move?.at > this.handled.move) { this.handled.move = move.at; this.moveIssue(cx, move); }
+    const jreq = shared("cc.jira.request") ?? 0, jmove = shared("cc.jira.move");
+    if (jreq > this.handled.jiraRequest) { this.handled.jiraRequest = jreq; this.jira(cx, true); }
+    if (jmove?.at > this.handled.jiraMove) { this.handled.jiraMove = jmove.at; this.moveIssue(cx, jmove); }
     const ureq = shared("cc.usage.request") ?? 0;
     if (ureq > (this.handled.usage ?? 0)) { this.handled.usage = ureq; this.usage(cx, true); }
     const streq = shared("cc.standup.request") ?? 0;
@@ -554,12 +596,15 @@ export default class CcStatus extends View {
     const needs = list.filter((a) => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     const sync = this.error ? `GitHub: ${this.error}` : this.busy ? "GitHub: checking…" : this.lastRun ? `GitHub ${ago(this.lastRun)}` : "GitHub";
+    const st = this.settings;
     const lin = shared("cc.linear") ?? {};
-    const linSync = lin.running ? "Linear: checking…" : lin.notConnected ? "Linear: not connected" : lin.error ? "Linear: failed" : lin.at ? `Linear ${ago(lin.at)}` : "Linear";
+    const linSync = lin.running ? "Linear: checking…" : !st.linear.apiKey ? "Linear: no token" : lin.error ? "Linear: failed" : lin.at ? `Linear ${ago(lin.at)}` : "Linear";
+    const j = shared("cc.jira") ?? {};
+    const jiraReady = Boolean(st.jira.site && st.jira.email && st.jira.apiToken);
+    const jiraSync = j.running ? "Jira: checking…" : !jiraReady ? "Jira: setup" : j.error ? "Jira: failed" : j.at ? `Jira ${ago(j.at)}` : "Jira";
     const sl = shared("cc.slack") ?? {};
     const asks = (sl.items ?? []).filter((i) => i.kind === "ask" && !i.ticked).length;
     const slSync = sl.running ? "Slack: sweeping…" : sl.notConnected ? "Slack: not connected" : sl.error ? "Slack: failed" : sl.lastAt ? `Slack ${ago(sl.lastAt)}` : "Slack";
-    const st = this.settings;
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
@@ -571,8 +616,10 @@ export default class CcStatus extends View {
         .child(div().font_semibold().text_color(t.blocked).child(String(asks))).child("Slack to do")))
       .when(st.slack.enabled, (el) => el.child(div().id("cc-slack-sync").text_color(sl.error || sl.notConnected ? t.blocked : t.dim).hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.slack(cx, true); cx.notify(); }).child(slSync)))
-      .when(st.linear.enabled, (el) => el.child(div().id("cc-linear-sync").text_color(lin.error || lin.notConnected ? t.blocked : t.dim).hover((s) => s.text_color(t.foreground))
+      .when(st.linear.enabled, (el) => el.child(div().id("cc-linear-sync").text_color(lin.error ? t.blocked : t.dim).hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.linear(cx, true); cx.notify(); }).child(linSync)))
+      .when(st.jira.enabled, (el) => el.child(div().id("cc-jira-sync").text_color(j.error ? t.blocked : t.dim).hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => { this.jira(cx, true); cx.notify(); }).child(jiraSync)))
       .when(st.github.enabled, (el) => el.child(div().id("cc-sync").text_color(this.error ? t.blocked : t.dim).hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.refresh(cx, true); cx.notify(); }).child(sync)))
       .child(div().id("cc-settings").text_color(this.settingsError ? t.blocked : t.dim).hover((s) => s.text_color(t.foreground))

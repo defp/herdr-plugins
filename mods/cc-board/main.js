@@ -1,4 +1,4 @@
-// The Board: every piece of work as one card (agent + Linear issue + PR, joined by branch), in four columns.
+// The Board: every piece of work as one card (agent + Linear or Jira issue + PR, joined by branch), in four columns.
 // Click a card to select its tab (the Tasks panel shows its summary); Open goes to its terminal.
 
 import { View, div } from "gpui-kit";
@@ -18,6 +18,7 @@ function since(ms) {
   const m = Math.floor((Date.now() - ms) / 60_000);
   return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
+const issueKey = (i) => `${i.provider ?? "linear"}-${i.identifier}`;
 const issueFor = (branch, issues) => {
   const b = (branch ?? "").toLowerCase();
   return b ? issues.find((i) => b === (i.branchName ?? "").toLowerCase() || b.includes(i.identifier.toLowerCase())) ?? null : null;
@@ -34,9 +35,14 @@ export default class Board extends View {
     });
   }
 
-  // One card per tab that has an agent, a Linear issue or a PR; then the issues no tab works on.
+  // One card per tab that has an agent, a Linear or Jira issue or a PR; then the issues no tab works on.
   cards() {
-    const issues = shared("cc.linear")?.issues ?? [];
+    const cfg = shared("cc.settings") ?? {};
+    const demo = Boolean(cfg.demo);
+    const linearOn = cfg.linear?.enabled !== false && (demo || cfg.linear?.apiKeySet);
+    const jiraOn = cfg.jira?.enabled !== false && (demo || Boolean(cfg.jira?.site && cfg.jira?.email && cfg.jira?.apiTokenSet));
+    const issues = [...(linearOn ? shared("cc.linear")?.issues ?? [] : []).map((i) => ({ ...i, provider: "linear" })),
+      ...(jiraOn ? shared("cc.jira")?.issues ?? [] : []).map((i) => ({ ...i, provider: "jira" }))];
     const prs = shared("cc.github")?.prs ?? [];
     const snippets = shared("cc.snippets") ?? {};
     const all = panes(), list = agents(), out = [], used = new Set();
@@ -48,7 +54,7 @@ export default class Board extends View {
         const cwd = tabPanes.find((p) => p.cwd)?.cwd ?? space.folder;
         const issue = issueFor(branch, issues);
         const pr = branch ? prs.find((p) => p.branch === branch) : null;
-        if (issue) used.add(issue.identifier);
+        if (issue) used.add(issueKey(issue));
         let column = null, status = "";
         if (agent?.status === "blocked") { column = "needs"; status = snippets[agent.address] || "Asked you something"; }
         else if (agent?.status === "done") { column = "needs"; status = "Finished · review it"; }
@@ -59,14 +65,15 @@ export default class Board extends View {
         const card = { key: `t-${tab.id}`, column, space, tab, agent, issue, pr, cwd, status,
           title: issue?.title ?? (/^\d+$/.test(tab.name) ? agent?.title || tab.name : tab.name), time: tab.changed_at };
         // Several tabs on one issue or PR (an agent and a dev server, say) are one card: the agent's tab wins.
-        const same = card.issue || card.pr ? out.findIndex((c) => (card.issue && c.issue?.identifier === card.issue.identifier) || (card.pr && c.pr?.url === card.pr.url)) : -1;
+        const same = card.issue || card.pr ? out.findIndex((c) => (card.issue && c.issue && issueKey(c.issue) === issueKey(card.issue)) || (card.pr && c.pr?.url === card.pr.url)) : -1;
         if (same < 0) out.push(card);
         else if (agent && !out[same].agent) out[same] = card;
       }
     }
     for (const i of issues) {
-      if (used.has(i.identifier) || i.stateType === "backlog") continue;
-      out.push({ key: `i-${i.identifier}`, column: i.stateType === "started" ? "progress" : "todo", issue: i, title: i.title,
+      if (used.has(issueKey(i)) || i.stateType === "backlog" || i.stateType === "completed" || i.stateType === "canceled") continue;
+      const review = i.stateType === "started" && /review/i.test(i.state ?? "");
+      out.push({ key: `i-${issueKey(i)}`, column: i.stateType === "started" ? (review ? "review" : "progress") : "todo", issue: i, title: i.title,
         status: `${i.state}${PRIORITY[i.priority] ? ` · ${PRIORITY[i.priority]}` : ""} · not started here` });
     }
     return out;
@@ -123,7 +130,7 @@ export default class Board extends View {
       if (c.pr?.ci === "fail") actions.push(button(`fix-${c.key}`, "Fix CI", true, () => this.fixCi(c)));
       if (c.pr) actions.push(button(`pr-${c.key}`, `PR #${c.pr.number}`, false, () => exec("open", [c.pr.url])));
       if (!c.tab && c.issue) actions.push(button(`start-${c.key}`, "Start", true, () => openOverlay({ mod: "cc-start", kind: "dialog", width: 640, props: { issue: c.issue } })));
-      if (c.issue) actions.push(button(`lin-${c.key}`, "Linear", false, () => exec("open", [c.issue.url])));
+      if (c.issue) actions.push(button(`lin-${c.key}`, c.issue.provider === "jira" ? "Jira" : "Linear", false, () => exec("open", [c.issue.url])));
       return v_flex().id(c.key).w_full().p(10).gap(6).rounded(8).bg(t.background).border_1()
         .border_color(selected ? t.accent : c.column === "needs" ? t.blocked : t.border)
         .hover((s) => s.bg(t.hover)).on_click(() => (c.tab ? this.select(c) : c.issue && exec("open", [c.issue.url])))

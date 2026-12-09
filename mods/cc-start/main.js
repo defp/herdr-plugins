@@ -1,24 +1,16 @@
-// Start from a Linear issue: a worktree (or a tab) with an agent whose first message is the issue.
+// Start from a Linear or Jira issue: a worktree (or a tab) with an agent whose first message is the issue.
 // props: { issue, overlay }
 
 import { View, div } from "gpui-kit";
-import * as fs from "fs/promises";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input } from "gpui-base";
-import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shared, setShared, pickFolder, home, appHome } from "herdr";
+import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shared, setShared, pickFolder, home } from "herdr";
+import { fetchIssue, providerName } from "./api.js";
 
 // Folders scanned for git repos, three levels deep: settings' repoRoots, or when unset the parent folders of
 // the repos open in Herdr (cc-status works them out). "Change folders" saves them to settings.
 const repoRoots = () => shared("cc.settings")?.roots ?? [];
 const tilde = (p) => p.replace(home(), "~");
 const untilde = (p) => p.trim().replace(/^~(?=\/|$)/, home());
-
-// Claude Code installs to ~/.local/bin, which a GUI-launched app often lacks on PATH; elsewhere it's on PATH.
-let claudePath;
-function claudeBin() {
-  const local = `${home()}/.local/bin/claude`;
-  claudePath ??= Promise.resolve().then(() => fs.exists(local)).then((ok) => (ok ? local : "claude"), () => "claude");
-  return claudePath;
-}
 
 // The repo whose name appears in the issue's project or title (inbound-se for "… Inbound SE"); longest wins.
 function suggest(issue, repos) {
@@ -43,60 +35,19 @@ async function mainOf(root) {
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
 const shortTitle = (s) => s.split(/\s+/).reduce((acc, w) => (acc.length + w.length < 26 ? `${acc} ${w}`.trim() : acc), "");
 
-// The issue list (cc.linear) holds only the start of each description, so the whole issue is read when the dialog
-// opens. A headless Claude run calls Linear; the text comes from the tools' own answers in its stream, never from
-// what the model writes back.
-// Built-in tools these runs never need: connectors do the reading. ToolSearch stays, so the connector tools load.
-const OFF_TOOLS = "Bash,Edit,Read,Write,Agent,ListAgents,ScheduleWakeup,ShareOnboardingGuide,Skill,ReportFindings,Workflow,CronCreate,CronDelete,CronList,DesignSync,EnterWorktree,ExitWorktree,LSP,McpTaskCheck,Monitor,NotebookEdit,PublishPlugin,PushNotification,RemoteTrigger,SendMessage,TaskStop,WebSearch,advisor";
-const ISSUE_TOOLS = ["mcp__claude_ai_Linear__get_issue", "mcp__claude_ai_Linear__list_comments"];
-const issuePrompt = (id) => `Call get_issue for ${id}. Call list_comments for ${id} with limit 250, and again with the returned cursor while hasNextPage is true.
-Read only: never create, change or comment on anything. Reply with just: done.`;
-
-function readIssue(stdout, id) {
-  const calls = new Map(), pages = [];
-  let issue = null, said = "";
-  for (const line of stdout.split("\n")) {
-    let m;
-    try { m = JSON.parse(line); } catch { continue; }
-    if (m.type === "result") said = String(m.result ?? "");
-    for (const c of Array.isArray(m.message?.content) ? m.message.content : []) {
-      if (c.type === "tool_use") calls.set(c.id, c);
-      if (c.type !== "tool_result") continue;
-      const call = calls.get(c.tool_use_id);
-      let data;
-      try { data = JSON.parse(typeof c.content === "string" ? c.content : (c.content ?? []).map((x) => x.text ?? "").join("")); } catch { continue; }
-      if (call?.name.endsWith("__get_issue") && String(data.id).toUpperCase() === id.toUpperCase() && typeof data.title === "string") issue = data;
-      if (call?.name.endsWith("__list_comments") && Array.isArray(data.comments)) pages.push({ of: String(call.input?.issueId ?? ""), ...data });
-    }
-  }
-  if (!issue) throw new Error(/^done\.?$/i.test(said.trim()) ? "" : said.split("\n")[0].slice(0, 160));
-  const mine = pages.filter((p) => [id.toUpperCase(), String(issue.uuid).toUpperCase()].includes(p.of.toUpperCase()));
-  const comments = [...new Map(mine.flatMap((p) => p.comments).map((c) => [c.id, c])).values()]
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-  return { description: issue.description ?? "", comments, partial: !mine.length || Boolean(mine[mine.length - 1].hasNextPage) };
-}
-
-async function fetchIssue(id) {
-  const dir = `${appHome()}/data/cc-claude`;
-  await exec("mkdir", ["-p", dir]);
-  const r = await exec(await claudeBin(), ["-p", issuePrompt(id), "--model", "haiku", "--allowedTools", ISSUE_TOOLS.join(","), "--disallowedTools", OFF_TOOLS,
-    "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--max-budget-usd", "0.3"], { cwd: dir, timeout: 120_000 });
-  try { return readIssue(r.stdout ?? "", id); }
-  catch (e) { throw new Error(e.message || (r.stderr ?? "").trim().split("\n")[0].slice(0, 160) || `claude exited ${r.code}`); }
-}
-
 // full: what fetchIssue read, or null when it failed and only the list's start of the description is known.
 function firstMessage(i, full) {
+  const source = providerName(i);
   const head = `Work on ${i.identifier}: ${i.title}\n${i.url}`;
   const tail = `Keep notes on your plan, decisions and assumptions as you go. When done, open a PR titled "${i.identifier}: …" and stop.`;
   if (!full) {
     const start = (i.description ?? "").trim();
-    return [head, "The full issue couldn't be loaded from Linear when this started. Read it there first (description, comments, attachments); if you can't, stop and say so.",
+    return [head, `The full issue couldn't be loaded from ${source} when this started. Read it there first (description, comments, attachments); if you can't, stop and say so.`,
       start && `All that is copied here is the start of its description:\n\n${start}…`, tail].filter(Boolean).join("\n\n");
   }
   const said = full.comments.map((c) => `${c.author?.name ?? "Someone"}, ${String(c.createdAt).slice(0, 10)}:\n${String(c.body ?? "").trim()}`).join("\n\n");
   return [head, full.description.trim(), said && `Comments, oldest first:\n\n${said}`, full.partial && "Some comments may be missing here.",
-    "The description and comments above were copied from Linear when this started. Before planning, read the issue in Linear yourself if you can, for its images, attachments and anything added since.",
+    `The description and comments above were copied from ${source} when this started. Before planning, read the issue in ${source} yourself if you can, for its images, attachments and anything added since.`,
     tail].filter(Boolean).join("\n\n");
 }
 
@@ -131,12 +82,12 @@ export default class Start extends View {
 
   load(cx) {
     const i = props().issue;
-    // Demo issues (scripts/preview.mjs) aren't in Linear.
+    // Demo issues (scripts/preview.mjs) aren't in Linear or Jira.
     if (shared("cc.settings")?.demo) return this.message.set_value(firstMessage(i, { description: i.description ?? "", comments: [] }));
     this.loading = true;
     this.loadError = "";
     cx.spawn(async (cx) => {
-      try { this.message.set_value(firstMessage(i, await fetchIssue(i.identifier))); }
+      try { this.message.set_value(firstMessage(i, await fetchIssue(i))); }
       catch (e) {
         this.loadError = String(e?.message ?? e).replace(/\.$/, "");
         this.message.set_value(firstMessage(i, null));
@@ -222,7 +173,7 @@ export default class Start extends View {
     const agent = this.agents.find((a) => a.key === this.agent);
     const name = `${i.identifier} ${shortTitle(i.title)}`;
     const argv = !agent?.run ? null : agent.key === "claude" ? [...agent.run, "--permission-mode", this.mode] : [...agent.run];
-    const move = () => { if (this.move) setShared("cc.linear.move", { identifier: i.identifier, at: Date.now() }); };
+    const move = () => { if (this.move) setShared(i.provider === "jira" ? "cc.jira.move" : "cc.linear.move", { identifier: i.identifier, provider: i.provider ?? "linear", at: Date.now() }); };
     if (this.where === "worktree") {
       const path = this.worktreePath();
       this.busy = true;
@@ -308,10 +259,10 @@ export default class Start extends View {
       .when(this.agent === "claude", (el) => el.child(label("START IN")).child(seg("mode", MODES, this.mode, (v) => { this.mode = v; })))
       .when(this.agent !== "shell", (el) => el.child(label("FIRST MESSAGE"))
         .when(Boolean(this.loading), (el) => el.child(div().h(150).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
-          .text_size(12.5).text_color(t.dim).child("Loading the full issue from Linear…")))
+          .text_size(12.5).text_color(t.dim).child(`Loading the full issue from ${providerName(i)}…`)))
         .when(!this.loading, (el) => el.child(Textarea.new(this.message).h(150).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(12.5)))
         .when(Boolean(this.loadError) && !this.loading, (el) => el.child(h_flex().pt(6).gap(8).items_start().text_size(11.5)
-          .child(div().flex_1().min_w(0).text_color(t.blocked).child(`Couldn't load the full issue from Linear: ${this.loadError}. Starting now sends only the start of its description, marked as incomplete.`))
+          .child(div().flex_1().min_w(0).text_color(t.blocked).child(`Couldn't load the full issue from ${providerName(i)}: ${this.loadError}. Starting now sends only the start of its description, marked as incomplete.`))
           .child(div().id("issue-retry").flex_none().cursor_pointer().text_color(t.foreground).on_click((_e, cx) => { this.load(cx); cx.notify(); }).child("Retry")))))
       .when(i.stateType !== "started", (el) => el.child(div().pt(14).child(check("move", this.move, `Move ${i.identifier} to In Progress`, () => { this.move = !this.move; }))))
       .when(Boolean(this.error), (el) => el.child(div().pt(10).text_size(11.5).text_color(t.blocked).child(this.error)))
