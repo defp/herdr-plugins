@@ -67,6 +67,15 @@ console.log(`  ${themes.length} theme${themes.length === 1 ? "" : "s"}: ${themes
 if (!existsSync(SETTINGS)) { writeFileSync(SETTINGS, JSON.stringify(DEFAULTS, null, 2) + "\n"); console.log(`  wrote default settings to ${SETTINGS}`); }
 
 let failed = false;
+// A mod we used to ship stays behind after an update; its marker says it's ours to remove.
+const appMods = join(app, "mods");
+for (const m of existsSync(appMods) ? readdirSync(appMods) : []) {
+  const target = join(appMods, m);
+  if (m.startsWith("cc-") && !mods.includes(m) && existsSync(join(target, MARKER))) {
+    rmSync(target, { recursive: true, force: true });
+    console.log(`  ${m}: removed (no longer shipped)`);
+  }
+}
 for (const m of mods) {
   const target = join(app, "mods", m);
   if (existsSync(target) && !existsSync(join(target, MARKER))) {

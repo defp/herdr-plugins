@@ -2,7 +2,7 @@
 
 Herdr's own layout for people running many coding agents at once, with one place for what needs you: an Inbox of
 blocked and finished agents, Slack asks, failed CI and review requests; your Linear and Jira issues linked to the
-agents on them; a summary of each task; a Board of all work; a standup draft; and Claude Code and Codex usage bars.
+agents on them; a summary of each task; a Board of all work; and a standup draft.
 
 ![Command Center](preview.png)
 
@@ -64,14 +64,12 @@ agents on them; a summary of each task; a Board of all work; a standup draft; an
 
 - `layouts/command-center.json`: Herdr's `main` tree with `tabs` → `cc-tabs`, `status` → `cc-status`, the `main`
   tab block wrapped in a `stack` `center` with a `board` block (`cc-board`), `panel-body` children `inbox`
-  (`cc-inbox`), `linear` (`cc-linear`), `jira` (`cc-jira`), `tasks` (`cc-tasks`), `files`, `changes`, and a `usage`
-  block (`cc-usage`) before `sidebar-footer`. Shipped mods kept: `workspace-chrome`, `spaces`, `agents`, `pane`,
-  `files`, `changes`, `worktree`, `menu`, `new-menu`.
+  (`cc-inbox`), `linear` (`cc-linear`), `jira` (`cc-jira`), `tasks` (`cc-tasks`), `files`, `changes`. Shipped mods
+  kept: `workspace-chrome`, `spaces`, `agents`, `pane`, `files`, `changes`, `worktree`, `menu`, `new-menu`.
 - `cc-status` is the only fetcher, on a one-minute `cx.timer`: `gh pr view` per local space's branch, `gh search
   prs`, `hc read` when an agent becomes blocked, the Linear GraphQL and Jira REST APIs with the tokens in settings,
   headless `claude -p` runs (`--json-schema`, read-only tool lists) for the Slack sweep, the standup and standup
-  edits, the Claude usage endpoint with Claude Code's Keychain login, and Codex's newest session log. It writes
-  shared state (`cc.github`, `cc.snippets`, `cc.linear`, `cc.jira`, `cc.slack`, `cc.standup`, `cc.usage`,
+  edits. It writes shared state (`cc.github`, `cc.snippets`, `cc.linear`, `cc.jira`, `cc.slack`, `cc.standup`,
   `cc.settings`), redacting the API tokens; every other mod only reads, and sends changes back as `cc.*.request` /
   `cc.*.action` / `cc.settings.update`. It owns `command-center.json` and `data/cc-slack`, `data/cc-standup`.
 - Dialogs and panes: `cc-start`, `cc-handoff`, `cc-settings` (overlays), `cc-standup` (`pane.split {mod}`).
@@ -101,7 +99,7 @@ agents on them; a summary of each task; a Board of all work; a standup draft; an
 - `gh search prs --review-requested=@me` includes team requests (often dozens); `user-review-requested:@me` is direct.
 - `git diff --numstat` skips untracked files; list them with `git ls-files --others --exclude-standard`.
 - Claude Code's `~/.claude/mcp-needs-auth-cache.json` lists connectors needing sign-in; it's a hint, not an API.
-- macOS only as built: Keychain (`security`), `pbcopy`, `open`.
+- macOS only as built: `pbcopy`, `open`.
 
 ## Done when
 

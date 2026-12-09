@@ -7,7 +7,6 @@ import { SLACK_TIMEOUT, SLACK_TOOLS, SLACK_SCHEMA, slackPrompt, loadState, saveS
 import { STANDUP_TIMEOUT, STANDUP_TOOLS, STANDUP_SCHEMA, ASK_SCHEMA, windowFor, gatherLocal, standupPrompt, standupSlot,
   toBullets, toText, remember, applyEdit, askPrompt, applyAsk } from "./standup.js";
 import * as fs from "fs/promises";
-import { USAGE_EVERY, claudeUsage, codexUsage, backoff } from "./usage.js";
 import { openIssues, moveToStarted as linearMove } from "./linear.js";
 import { sprintIssues, moveToStarted as jiraMove } from "./jira.js";
 import { withDefaults, patch, loadSettings, saveSettings, inHours } from "./settings.js";
@@ -123,43 +122,9 @@ export default class CcStatus extends View {
         if (c === "github") this.refresh(cx, true);
         if (c === "slack") this.slack(cx, true);
         if (c === "standup") this.standup(cx);
-        if (c === "usage") this.usage(cx, true);
         if (c === "settings") openOverlay({ mod: "cc-settings", kind: "dialog", width: 640, height: 0.85 });
         cx.notify();
       }
-    });
-  }
-
-  // Claude and Codex plan usage into shared "cc.usage". Claude's endpoint is rate-limited, so failures back off;
-  // a click (forced) asks at once, but not twice within 30 seconds.
-  usage(cx, forced = false) {
-    const now = Date.now();
-    this.usageState ??= { next: 0, failures: 0, last: 0 };
-    const u = this.usageState;
-    if (this.usageBusy || (forced ? now - u.last < 30_000 : now < u.next)) return;
-    this.usageBusy = true;
-    u.last = now;
-    u.next = now + USAGE_EVERY;
-    cx.spawn(async (cx) => {
-      const prev = shared("cc.usage") ?? {};
-      const out = { ...prev };
-      try {
-        out.claude = this.settings.usage.claude ? { windows: await claudeUsage(), at: Date.now(), error: null } : null;
-        u.failures = 0;
-      } catch (e) {
-        u.failures = Math.min(u.failures + 1, 8);
-        u.next = Date.now() + backoff(u.failures, e.retryAfter);
-        out.claude = { ...(prev.claude ?? {}), error: String(e?.message ?? e).slice(0, 120) };
-      }
-      try {
-        const windows = this.settings.usage.codex ? await codexUsage() : null;
-        out.codex = windows ? { windows, at: Date.now(), error: null } : prev.codex ?? null;
-      } catch (e) {
-        out.codex = { ...(prev.codex ?? {}), error: String(e?.message ?? e).slice(0, 120) };
-      }
-      if (!same(out, prev)) setShared("cc.usage", out);
-      this.usageBusy = false;
-      cx.notify();
     });
   }
 
@@ -212,7 +177,6 @@ export default class CcStatus extends View {
     if (this.settings.demo) { cx.notify(); return; }
     const st = this.settings, now = Date.now(), hour = new Date().getHours();
     cx.spawn(async () => { await this.readSettings(); if (!st.repoRoots) await this.findAutoRoots(); });
-    this.usage(cx);
     if (st.github.enabled && now - this.lastRun >= st.github.everyMin * 60_000) this.refresh(cx, false);
     // While there's no token, scheduled reads wait; opening the panel or Check again asks.
     const l = shared("cc.linear") ?? {};
@@ -487,8 +451,6 @@ export default class CcStatus extends View {
     const jreq = shared("cc.jira.request") ?? 0, jmove = shared("cc.jira.move");
     if (jreq > this.handled.jiraRequest) { this.handled.jiraRequest = jreq; this.jira(cx, true); }
     if (jmove?.at > this.handled.jiraMove) { this.handled.jiraMove = jmove.at; this.moveIssue(cx, jmove); }
-    const ureq = shared("cc.usage.request") ?? 0;
-    if (ureq > (this.handled.usage ?? 0)) { this.handled.usage = ureq; this.usage(cx, true); }
     const streq = shared("cc.standup.request") ?? 0;
     if (streq > this.handled.standup) { this.handled.standup = streq; this.standup(cx); }
     const sua = shared("cc.standup.action");

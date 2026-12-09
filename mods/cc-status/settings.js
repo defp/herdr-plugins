@@ -14,7 +14,6 @@ export const DEFAULTS = {
   jira: { enabled: true, everyMin: 15, hours: [7, 22], site: "", email: "", apiToken: "", jql: JIRA_JQL },
   slack: { enabled: false, everyMin: 60, hours: [9, 19], model: "sonnet" },
   standup: { enabled: false, times: [23], weekdaysOnly: true, cutover: 18, model: "sonnet" },
-  usage: { claude: true, codex: true },
   demo: false, // sample data and no fetching, for scripts/preview.mjs
 };
 

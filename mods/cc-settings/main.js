@@ -30,7 +30,7 @@ export default class Settings extends View {
     const s = shared("cc.settings");
     this.draft = s ? clone({ repoRoots: s.repoRoots, notes: s.notes ?? { editor: "nvim" }, github: s.github, linear: s.linear,
       jira: s.jira ?? { enabled: false, everyMin: 15, hours: [7, 22], site: "", email: "", apiTokenSet: false, jql: JIRA_JQL },
-      slack: s.slack, standup: s.standup, usage: s.usage }) : null;
+      slack: s.slack, standup: s.standup }) : null;
     this.linearKey = InputState.new({ value: "", placeholder: s?.linear?.apiKeySet ? "Saved · leave blank to keep" : "lin_api_…" });
     this.jiraSite = InputState.new({ value: s?.jira?.site ?? "", placeholder: "https://acme.atlassian.net" });
     this.jiraEmail = InputState.new({ value: s?.jira?.email ?? "", placeholder: "you@acme.com" });
@@ -135,10 +135,6 @@ export default class Settings extends View {
         .child(card("repos", "Repo folders", "Where Start from issue, the standup and the Board look for repos (three levels deep).", undefined, null, [
           Input.new(this.roots).h(32).px(10).rounded(7).border_1().border_color(t.input).bg(t.popover).text_size(12.5),
           div().pt(4).text_size(11).text_color(t.dim).child("Comma separated. Empty: the folders of the repos open in Herdr."),
-        ]))
-        .child(card("use", "Usage bars", "Plan limits at the foot of the sidebar. Claude's come from your Claude Code login (the Keychain on macOS).", undefined, null, [
-          row("Claude Code", toggle("use-claude", d.usage.claude, () => { d.usage.claude = !d.usage.claude; })),
-          row("Codex", toggle("use-codex", d.usage.codex, () => { d.usage.codex = !d.usage.codex; })),
         ])))
       .child(h_flex().flex_none().px(20).py(12).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(tilde(shared("cc.settings")?.file ?? "")))

@@ -67,16 +67,6 @@
           ]
         },
         {
-          "id": "usage",
-          "type": "block",
-          "size": {
-            "px": 150
-          },
-          "content": {
-            "mod": "cc-usage"
-          }
-        },
-        {
           "id": "sidebar-footer",
           "type": "block",
           "size": {

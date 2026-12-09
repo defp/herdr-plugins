@@ -3,13 +3,13 @@
 A [Herdr](https://herdr.dev) app layout for running many coding agents at once, built on Herdr's own `main`: the same
 spaces and agents sidebar, plus an **Inbox** of what needs you (blocked or finished agents, Slack asks, failed CI,
 review requests), your **Linear** and **Jira** issues linked to the agents working on them, a **Tasks** summary per
-issue, a **Board** of all work, a **standup** draft, and Claude Code and Codex **usage** bars.
+issue, a **Board** of all work, and a **standup** draft.
 
 ![Command Center: terminals with the Inbox](preview.png)
 
 ![The Board, with the Tasks panel](docs/board.png)
 
-Needs macOS (the Keychain, `pbcopy`), the Herdr app, Node, `gh` signed in, and Claude Code. Linear is read with a
+Needs macOS (`pbcopy`), the Herdr app, Node, `gh` signed in, and Claude Code. Linear is read with a
 personal API key and Jira with a site URL, email and API token; add them in **Settings**. Slack is read through the
 claude.ai Slack connector, so connect that in claude.ai if you want it.
 
@@ -53,7 +53,6 @@ Claude runs off:
 | Standup draft | **off**; when on, 23:00 on weekdays, Sonnet | about 25¢ a run |
 | Repo folders | the folders of the repos open in Herdr | |
 | Notes editor | `nvim`; any command and arguments, the notes file goes last | free |
-| Usage bars | Claude Code and Codex | free |
 
 The dialog shows what a day costs at the settings you pick. Tokens are kept only in `command-center.json`
 (mode 600). The dialog's update request transiently carries them in shared state (and so in `shared.json` on disk);
@@ -79,7 +78,6 @@ Jira's **Sprint JQL** defaults to `assignee = currentUser() AND sprint in openSp
 | `cc-tasks` | side panel | For each tab of the shown space: your notes, and a summary of its agent's work (goal, plan, decisions, assumptions, what's not done) that Summarize writes from the agent's transcript, plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
 | `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
-| `cc-usage` | sidebar foot | Claude Code and Codex plan usage: a bar per limit window with its reset time; amber from 70%, red from 90%; click to refresh |
 | `cc-status` | status bar | Status bar, and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear`, `cc.jira` and `cc.slack` to shared state |
 
 What it runs: `git rev-parse` once per folder, `gh pr view` for each local space's feature branch every 3 minutes,
@@ -112,10 +110,6 @@ today), catches up a missed time within 12 hours if Herdr was closed or asleep, 
 schedule leaves it alone; Write now still replaces it (Undo brings yours back). Asking Claude to change it is one
 Sonnet run with no tools, a few cents.
 
-Usage: Claude Code's numbers come from the usage endpoint `/usage` uses, with Claude Code's login read from the macOS
-Keychain (read only, never refreshed or stored), every 3 minutes, backing off to 15 after failures. Codex's come from
-the newest session log under `~/.codex/sessions`, so they update when Codex runs.
-
 ## Task notes
 
 A task's notes live in `<repo>/.agents/tasks/<ISSUE>.md` when the branch belongs to a Linear or Jira issue, else in
@@ -137,8 +131,8 @@ Nothing in `~/.claude` is changed for this.
 
 ## Credits
 
-Ideas and approaches from [Bettr](https://github.com/dissimulate/bettr) (usage bars read from Claude Code's usage
-endpoint and Codex's session logs, and the separate-window preview script) and from slack-panel in
+Ideas and approaches from [Bettr](https://github.com/dissimulate/bettr) (the separate-window preview script) and
+from slack-panel in
 [sachin-philip/wizardry](https://github.com/sachin-philip/wizardry) (a headless Claude sweep for Slack asks and a
 standup draft). The code here is new.
 

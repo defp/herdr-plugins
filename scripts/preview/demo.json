@@ -76,10 +76,6 @@
         { "permalink": "https://acme.slack.com/archives/D2/p2", "kind": "ask", "from": "Sam", "channel": "DM", "text": "Could you look at the pricing page copy PR when you get a minute?", "urgent": false, "at": 4200, "ticked": false },
         { "permalink": "https://acme.slack.com/archives/C3/p3", "kind": "fyi", "from": "Lee", "channel": "#eng", "text": "Staging database credentials were rotated; update your local config.", "urgent": false, "at": 7200, "ticked": false }
       ]
-    },
-    "cc.usage": {
-      "claude": { "at": 60, "error": null, "windows": [{ "label": "5-hour", "used": 42, "resetsAt": -7300 }, { "label": "Weekly", "used": 61, "resetsAt": -302400 }] },
-      "codex": { "at": 60, "error": null, "windows": [{ "label": "Weekly", "used": 27, "resetsAt": -432000 }] }
     }
   },
   "standup": {
