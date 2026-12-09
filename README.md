@@ -21,7 +21,6 @@ separate Herdr window with its own home folder and herdr-core, so it never touch
 ```sh
 node install.mjs            # copy layouts/, mods/cc-* and themes/*.json into ~/.config/herdr-app, then check each mod
 node install.mjs --switch   # and switch the window to it (⌘⇧L cycles back)
-node install.mjs --hooks    # also set up task notes (see below)
 node install.mjs --uninstall
 ```
 
@@ -76,7 +75,7 @@ Jira's **Sprint JQL** defaults to `assignee = currentUser() AND sprint in openSp
 | `cc-linear` | side panel | Your open Linear issues by state, each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
 | `cc-jira` | side panel | Your active sprint's Jira issues by status (Done folded), each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
 | `cc-start` | dialog | Start from issue: a new worktree on the issue's branch name, next to the repo as `<repo>-<issue id>` (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (description and comments, read from the Linear or Jira API as the dialog opens), and optionally move the issue to In Progress |
-| `cc-tasks` | side panel | For each tab of the shown space: goal, plan, decisions, assumptions, what's not done (from `.agents/tasks/`), plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
+| `cc-tasks` | side panel | For each tab of the shown space: your notes, and a summary of its agent's work (goal, plan, decisions, assumptions, what's not done) that Summarize writes from the agent's transcript, plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
 | `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
 | `cc-usage` | sidebar foot | Claude Code and Codex plan usage: a bar per limit window with its reset time; amber from 70%, red from 90%; click to refresh |
@@ -118,17 +117,18 @@ the newest session log under `~/.codex/sessions`, so they update when Codex runs
 
 ## Task notes
 
-`mods/cc-tasks/cc-task.mjs` decides where a task's notes live: `<repo>/.agents/tasks/<ISSUE>.md` when the branch belongs
-to a Linear or Jira issue, else `<repo>/.agents/tasks/<space>.md` with a `## <tab>` section. It adds `.agents/tasks/` to the
-repo's `.git/info/exclude`. `node install.mjs --hooks` sets up the two pieces that use it (backing up both files
-first; adding twice changes nothing; `--uninstall` takes them out):
+A task's notes live in `<repo>/.agents/tasks/<ISSUE>.md` when the branch belongs to a Linear or Jira issue, else in
+`<repo>/.agents/tasks/<space>.md` under a `## <tab>` section; `.agents/tasks/` goes into the repo's
+`.git/info/exclude`. The Tasks panel shows your notes and the summary together:
 
-- `~/.claude/CLAUDE.md`: agents in Herdr terminals run `cc-task.mjs path` and keep that file current.
-- `~/.claude/settings.json` Stop hook `cc-task.mjs hook`: after a turn that edited files, in a Herdr terminal only,
-  starts a background Haiku run (about 1–2¢) that rewrites `.agents/tasks/.summary/<key>.json`. It returns at once.
+- **Open notes** opens the file in nvim, in a new tab of the space, with the tab's section already in it.
+- **Summarize** reads the transcript of the agent running in the tab (Claude Code: the session `~/.claude/sessions`
+  names for that terminal; pi: the newest session under `~/.pi/agent/sessions` for its folder) and has Haiku
+  (about 1–2¢, 10–30 s) write `.agents/tasks/.summary/<key>.json`. Pressed again, it reads only what happened since
+  the last summary and updates it. Codex, OpenCode and other agents aren't read yet, and remote spaces can't be
+  summarized.
 
-In the panel, **Open notes** opens that file in nvim, in a new tab of the space; until a summary exists for a tab,
-the panel shows that tab's section of the notes instead.
+Nothing in `~/.claude` is changed for this.
 
 
 ## Credits

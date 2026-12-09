@@ -69,9 +69,9 @@ function repos() {
       if (n === 0 || n === files.length - 1) { git(dir, "add", "."); git(dir, "commit", "-qm", `Work on ${space.branch} (${n + 1})`); }
     });
     for (const [key, s] of Object.entries(DEMO.summaries[space.name] ?? {})) {
-      const { updatedAgo, ...summary } = s;
+      const { updatedAgo, notes, ...summary } = s;
       write(join(dir, ".agents/tasks/.summary", `${key}.json`), { ...summary, updatedAt: Date.now() - updatedAgo * 1000 });
-      write(join(dir, ".agents/tasks", `${key}.md`), `# ${key}: ${s.title}\n\n## Goal\n${s.goal}\n`);
+      write(join(dir, ".agents/tasks", `${key}.md`), `# ${key}: ${s.title}\n\n${(notes ?? []).map((n) => `- ${n}\n`).join("")}`);
     }
     for (const tab of space.tabs) {
       folders[`${space.name}/${tab.name}`] = dir;

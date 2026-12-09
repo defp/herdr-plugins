@@ -35,7 +35,8 @@
           { "kind": "you_said", "text": "“Don't change the public webhook payload in this PR.”" }
         ],
         "notDone": ["No dashboard for failing endpoints yet", "Backoff limits are constants, not per-customer settings"],
-        "turns": 4, "updatedAgo": 240
+        "agent": "Claude Code", "runs": 4, "updatedAgo": 240,
+        "notes": ["Ask the platform team about 410 Gone before merging", "Payload stays as it is until v3"]
       }
     }
   },

@@ -22,9 +22,10 @@ agents on them; a summary of each task; a Board of all work; a standup draft; an
   - **Linear**: "My issues", groups by state (started first, Backlog folded), rows with ID, title, Urgent/High,
     and either the linked space › tab with its agent status and PR checks, or **Start**.
   - **Jira**: "Active sprint", groups by status (started first, Done folded), the same rows and links, or **Start**.
-  - **Tasks**: the shown space's tabs in git repos, then for the selected one: title, notes file and age, a red
-    WAITING ON YOU box when its agent asks something, GOAL, PLAN (✓ ◐ ○), DECISIONS AND ASSUMPTIONS (tagged
-    DECISION, ASSUMPTION, YOU SAID), CHANGES (files with +/−, commits, PR), NOT DONE OR RISKY; Review diff, Open notes.
+  - **Tasks**: the shown space's tabs in git repos, then for the selected one: title, notes file and summary age, a red
+    WAITING ON YOU box when its agent asks something, YOUR NOTES, then the summary: GOAL, PLAN (✓ ◐ ○), DECISIONS AND
+    ASSUMPTIONS (tagged DECISION, ASSUMPTION, YOU SAID), CHANGES (files with +/−, commits, PR), NOT DONE OR RISKY;
+    Review diff, Summarize (with its progress or error beside it), Open notes.
 - **Board** (in the centre, instead of the terminals): columns Needs you, In progress, In review, Todo, one card
   per piece of work: Linear or Jira ID and space › tab, title, a status line with a dot, and buttons (Open, Fix CI, PR #,
   Start, Linear/Jira). Filter chips by repo folder.
@@ -72,8 +73,10 @@ agents on them; a summary of each task; a Board of all work; a standup draft; an
   `cc.settings`), redacting the API tokens; every other mod only reads, and sends changes back as `cc.*.request` /
   `cc.*.action` / `cc.settings.update`. It owns `command-center.json` and `data/cc-slack`, `data/cc-standup`.
 - Dialogs and panes: `cc-start`, `cc-handoff`, `cc-settings` (overlays), `cc-standup` (`pane.split {mod}`).
-- `mods/cc-tasks/cc-task.mjs` (Node): `path` for agents, `hook` (Claude Code Stop hook; starts a background Haiku
-  summary into `<repo>/.agents/tasks/.summary/<key>.json`). `install.mjs --hooks` adds the CLAUDE.md rule and hook.
+- `mods/cc-tasks/cc-task.mjs` (Node), run by the Tasks panel: `notes` (creates the notes file and the tab's section
+  for Open notes), `summarize` (finds the tab's agent's transcript: Claude Code by `~/.claude/sessions/<pid>.json`,
+  pi by `~/.pi/agent/sessions` and the folder; reads it from where the last summary stopped; one Haiku run writes
+  `<repo>/.agents/tasks/.summary/<key>.json`). Nothing in `~/.claude` is changed to feed it.
 - Herdr commands used: `layout.select`, `layout.show/hide/resize`, `space.select`, `tab.select`, `tab.new`,
   `space.new`, `pane.split`, `pane.focus`, `agent.focus`.
 

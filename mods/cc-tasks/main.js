@@ -1,11 +1,13 @@
-// What each task in the shown space is about: goal, plan, decisions and assumptions, changes, what's not done.
-// Reads <repo>/.agents/tasks/ (written by agents and by cc-task.mjs after each turn); changes come from git.
+// What each task in the shown space is about: your notes, and a summary of the agent's work (goal, plan, decisions and
+// assumptions, what's not done) that Summarize writes from the agent's transcript. Reads <repo>/.agents/tasks/; changes
+// come from git.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, agents, shared, theme, run, exec, readTextFile, watchFolder, layout } from "herdr";
+import { spaces, panes, agents, shared, theme, run, exec, readTextFile, watchFolder, layout, appHome } from "herdr";
 
 const STEP = { done: ["✓", "done"], now: ["◐", "working"], todo: ["○", "dim"] };
+const SCRIPT = () => `${appHome()}/mods/cc-tasks/cc-task.mjs`;
 const KIND = { decision: ["DECISION", "accent"], assumption: ["ASSUMPTION", "working"], you_said: ["YOU SAID", "done"] };
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "space";
@@ -19,24 +21,25 @@ function find(node, id) {
   return null;
 }
 
-// A tab's own section of the space's notes file ("## <tab>"), or the whole file for an issue's notes.
+// A tab's own section of the space's notes file ("## <tab>"), or the whole file for an issue's notes, without its title.
 function notesSection(text, section) {
   if (!text) return "";
-  if (!section) return text.trim();
+  if (!section) return text.replace(/^# .*\n?/, "").trim();
   const part = text.split(/\n(?=## )/).find((p) => p.startsWith(`## ${section}\n`));
   return (part ? part.slice(`## ${section}`.length) : "").trim();
 }
 
-// Same rule as cc-task.mjs: the Linear or Jira issue on the branch, else the space and tab.
+// The Linear or Jira issue on the branch (a file of its own), else the space's file and a
+// section for the tab.
 function keyOf(branch, space, tab) {
   const issues = [...(shared("cc.linear")?.issues ?? []), ...(shared("cc.jira")?.issues ?? [])];
   const b = (branch ?? "").toLowerCase();
   const hit = b && issues.find((i) => b === (i.branchName ?? "").toLowerCase() || b.includes(i.identifier.toLowerCase()));
-  if (hit) return { key: hit.identifier, issue: hit, file: `${hit.identifier}.md` };
+  if (hit) return { key: hit.identifier, issue: hit, file: `${hit.identifier}.md`, section: null, heading: `${hit.identifier}: ${hit.title}` };
   const teams = [...new Set(issues.map((i) => i.identifier.split("-")[0].toLowerCase()))].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const m = b && teams.length ? b.match(new RegExp(`(?:^|[^a-z])(${teams.join("|")})-(\\d+)`)) : null;
-  if (m) { const id = `${m[1].toUpperCase()}-${m[2]}`; return { key: id, issue: null, file: `${id}.md` }; }
-  return { key: `${slug(space.name)}--${slug(tab.name)}`, issue: null, file: `${slug(space.name)}.md` };
+  if (m) { const id = `${m[1].toUpperCase()}-${m[2]}`; return { key: id, issue: null, file: `${id}.md`, section: null, heading: id }; }
+  return { key: `${slug(space.name)}--${slug(tab.name)}`, issue: null, file: `${slug(space.name)}.md`, section: tab.name, heading: space.name };
 }
 
 export default class Tasks extends View {
@@ -45,6 +48,8 @@ export default class Tasks extends View {
     this.summaries = {};
     this.changes = {};
     this.watching = new Set();
+    this.running = {};
+    this.message = {};
     this.selected = null;
     cx.timer.every(30_000, (cx) => { if (this.visible()) { this.loadChanges(cx, true); cx.notify(); } });
   }
@@ -75,7 +80,8 @@ export default class Tasks extends View {
       if (!root) continue;
       const k = keyOf(pane.branch, space, tab);
       const agent = agents().find((a) => a.tab === tab.id);
-      list.push({ ...k, tab, root, cwd: pane.cwd, branch: pane.branch, agent, machine: space.machine });
+      const agentCwd = agent && all.find((p) => p.pane === agent.pane)?.cwd;
+      list.push({ ...k, tab, root, cwd: pane.cwd, agentCwd: agentCwd ?? pane.cwd, branch: pane.branch, agent, machine: space.machine });
     }
     return { space, list };
   }
@@ -102,7 +108,7 @@ export default class Tasks extends View {
       ]);
       let data = null;
       try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-      this.summaries[task.key] = { dir, data, notes: notesSection(md, task.issue ? null : task.tab.name) };
+      this.summaries[task.key] = { dir, data, notes: notesSection(md, task.section) };
       cx.notify();
     });
   }
@@ -134,11 +140,32 @@ export default class Tasks extends View {
     });
   }
 
-  // The notes file in its own tab: nvim on it, with the repo as the folder. Agents keep the file, not the button.
-  openNotes(task) {
+  // Your notes in their own tab: nvim on the file, with the tab's "## <tab>" section in it, and the repo as the folder.
+  openNotes(cx, task) {
     const dir = `${task.root}/.agents/tasks`;
-    exec("mkdir", ["-p", dir]);
-    run("terminal.open", { argv: ["nvim", `${dir}/${task.file}`], folder: task.root, place: "tab", name: `Notes: ${task.file.replace(/\.md$/, "")}` });
+    cx.spawn(async () => {
+      if (task.machine) await exec("mkdir", ["-p", dir], { on: task.machine }).catch(() => null);
+      else await exec("node", [SCRIPT(), "notes", JSON.stringify({ root: task.root, file: task.file, section: task.section, heading: task.heading })]).catch(() => null);
+      run("terminal.open", { argv: ["nvim", `${dir}/${task.file}`], folder: task.root, place: "tab", name: `Notes: ${task.file.replace(/\.md$/, "")}` });
+    });
+  }
+
+  // A Haiku run over the tab's agent's transcript, since the last summary (cc-task.mjs summarize): up to three minutes.
+  summarize(cx, task, title) {
+    if (this.running[task.key] || !task.agent) return;
+    this.running[task.key] = true;
+    delete this.message[task.key];
+    cx.notify();
+    const arg = JSON.stringify({ root: task.root, key: task.key, file: task.file, section: task.section, title, branch: task.branch,
+      agent: task.agent.app ?? task.agent.program?.key, cwd: task.agentCwd, terminal: task.agent.address });
+    cx.spawn(async (cx) => {
+      const r = await exec("node", [SCRIPT(), "summarize", arg], { cwd: task.root, timeout: 240_000 }).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+      delete this.running[task.key];
+      const said = (r.code === 0 ? r.stdout : r.stderr || r.stdout || "Summarize failed").trim().split("\n").pop();
+      if (said) this.message[task.key] = { text: said, error: r.code !== 0 };
+      delete this.summaries[task.key];
+      cx.notify();
+    });
   }
 
   render(cx) {
@@ -151,6 +178,9 @@ export default class Tasks extends View {
     this.current = task;
     for (const x of list) this.load(cx, x);
     const s = task ? this.summaries[task.key]?.data : null;
+    const title = task ? task.issue?.title ?? s?.title ?? (task.section ? `${space.name} › ${task.tab.name}` : task.key) : "";
+    const running = task && this.running[task.key];
+    const message = task && this.message[task.key];
     const notes = task ? this.summaries[task.key]?.notes : "";
     const changes = task ? this.changes[task.key] : null;
     const pr = task && (shared("cc.github")?.prs ?? []).find((p) => p.branch === task.branch);
@@ -161,7 +191,8 @@ export default class Tasks extends View {
       .when(Boolean(right), (el) => el.child(div().flex_1()).child(right));
     const button = (id, text, primary, action) => div().id(id).flex_none().px(10).py(4).rounded(5).text_size(11.5).font_medium().border_1()
       .border_color(primary ? t.solid : t.border).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
-      .hover((st) => st.opacity(0.85)).on_click(() => action()).child(text);
+      .when(Boolean(action), (el) => el.hover((st) => st.opacity(0.85)).on_click((_e, cx) => action(cx)))
+      .when(!action, (el) => el.opacity(0.5)).child(text);
     const dot = (status) => status === "working" ? div().size(9).rounded(5).border_2().border_color(t.working)
       : div().size(8).rounded(4).bg(status ? t[status] : t.dim);
 
@@ -176,16 +207,16 @@ export default class Tasks extends View {
     const body = !task ? [div().p(20).text_color(t.dim).child(space ? "No tabs in a git repo here" : "No space")]
       : [
         v_flex().gap(3)
-          .child(div().text_size(15).font_semibold().child(task.issue?.title ?? s?.title ?? `${space.name} › ${task.tab.name}`))
-          .child(div().text_size(11).text_color(t.dim).child(`.agents/tasks/${task.file}${s?.updatedAt ? ` · updated ${ago(s.updatedAt)}` : ""}`)),
+          .child(div().text_size(15).font_semibold().child(title))
+          .child(div().text_size(11).text_color(t.dim).child(`.agents/tasks/${task.file}${s?.updatedAt ? ` · summarized ${ago(s.updatedAt)}` : ""}`)),
         ...(snippet ? [v_flex().p(10).gap(6).rounded(8).bg(t.raised).border_1().border_color(t.blocked)
           .child(div().text_size(11).font_semibold().text_color(t.blocked).child("WAITING ON YOU"))
           .child(div().text_size(12.5).child(snippet))
           .child(h_flex().child(button("tk-open", "Open", true, () => run("agent.focus", { terminal: task.agent.address }))))] : []),
-        ...(!s ? [notes ? v_flex().gap(3).child(label("NOTES"))
-            .children(notes.split("\n").filter((l) => l.trim()).map((l, n) => div().id(`nt-${n}`).text_size(12.5)
-              .text_color(/^#/.test(l) ? t.muted : t.foreground).child(l.replace(/^#+\s*/, ""))))
-          : div().text_size(12.5).text_color(t.dim).child("No notes yet. Open notes writes them; a summary appears after the agent's next turn that changes code.")] : [
+        ...(notes ? [v_flex().gap(3).child(label("YOUR NOTES"))
+          .children(notes.split("\n").filter((l) => l.trim()).map((l, n) => div().id(`nt-${n}`).text_size(12.5)
+            .text_color(/^#/.test(l) ? t.muted : t.foreground).child(l.replace(/^#+\s*/, ""))))] : []),
+        ...(!s ? (notes ? [] : [div().text_size(12.5).text_color(t.dim).child("No notes or summary yet. Open notes to write yours; Summarize reads the agent's transcript.")]) : [
           v_flex().gap(4).child(label("GOAL")).child(div().text_size(12.5).text_color(t.foreground).child(s.goal)),
           ...(s.steps?.length ? [v_flex().gap(3)
             .child(label("PLAN", s.planFile ? div().text_size(11).text_color(t.accent).truncate().child(s.planFile.split("/").pop()) : null))
@@ -219,8 +250,13 @@ export default class Tasks extends View {
       .when(list.length > 1, (el) => el.child(v_flex().flex_none().p(6).gap(1).border_b(1).border_color(t.border).children(list.map(listRow))))
       .child(v_flex().id("cc-tasks-body").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(12).gap(14).children(body))
       .when(Boolean(task), (el) => el.child(h_flex().flex_none().px(14).py(9).gap(8).items_center().border_t(1).border_color(t.border).bg(t.chrome)
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(s ? `Summary after ${s.turns} turn${s.turns === 1 ? "" : "s"}` : ""))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(message?.error ? t.blocked : t.dim).child(
+          running ? `Reading ${task.agent?.program?.name ?? "the agent"}'s transcript…`
+            : message ? message.text
+            : !task.agent ? "No agent in this tab to summarize"
+            : task.machine ? "Summarize works on this computer's spaces only" : ""))
         .child(button("tk-diff", "Review diff", true, () => { run("tab.select", { id: task.tab.id }); run("layout.select", { stack: "panel-body", child: "changes" }); }))
-        .child(button("tk-notes", "Open notes", false, () => this.openNotes(task)))));
+        .child(button("tk-sum", running ? "Summarizing…" : "Summarize", false, running || !task.agent || task.machine ? null : (cx) => this.summarize(cx, task, title)))
+        .child(button("tk-notes", "Open notes", false, (cx) => this.openNotes(cx, task)))));
   }
 }
