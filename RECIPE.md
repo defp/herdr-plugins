@@ -25,19 +25,23 @@ a summary of its agent's work.
     `raised` bar with 8 px corners, 8 px in from the sides: a chevron, a dot in the stage's colour (In progress
     `working`, In review `accent`, Ready `ansi2`, Shipped `ansi5`, Offline `unknown`, To do `dim`), its name and a
     count. Click a heading to fold it. Offline is there only while it has tasks.
-  - A task is two lines, indented so its mark stands under the heading's dot (27 px; a child task 18 px more).
-    A parent has its children's count and a chevron at the end of its first line, which folds them. First its mark (a spinner in `working` while an agent works, else an 8 px dot: `blocked`
+  - A task is two lines, indented so its mark stands under the heading's dot (a child task 18 px more). A 1 px
+    `border` line comes down from a parent's mark and turns, with a 6 px corner, to each child's; it ends at the
+    last. A parent has its children's count and a chevron (right while folded, down otherwise) at the end of
+    its first line. That and the parent's mark both fold its children when clicked; the mark is a chevron in its own
+    colour under the pointer, and the mark otherwise. First its mark (a spinner in `working` while an agent works, else an 8 px dot: `blocked`
     when one needs you, `done` when one finished, else the stage's colour) and its title, 13 px medium. Then in
     `dim` 11.5 px: who is on it (the tab's name or the agent's title, and the space; "3 agents"; for a task without
-    agents its tracker state and project), "needs you" or "finished", `#88` with the PR's state and a ✓ ✗ … (two PRs as `#88 ✓ #91 ✗`, more as `+1`), Urgent
+    agents its tracker state and project), up to two labels, one fewer for each of a PR and a status on the line (16 px pills: a
+    6 px dot in the label's colour, `dim` for Jira's, and its name; more as `+2`), "needs you" or "finished", `#88` with the PR's state and a ✓ ✗ … (two PRs as `#88 ✓ #91 ✗`, more as `+1`), Urgent
     / High, the due date, and at the end its key (`ENG-412`, `docs#57`). The task of the pane you are in has a `selected` background with 8 px corners; rows are 8 px in from
     the sides. The agent text and each PR number show their full names in a tooltip.
-  - Under the pointer, a task has a 20 px button at the end of its first line: **Move ⌄** when it is In review,
-    Ready or Shipped, opening a 170 px popup with those three stages (a dot, the name, a tick on the current one);
-    **Start** when it is To do. A task being started says "starting…" there. A right click on a task opens the
-    popup with Start work… / Start another… and Open in Linear/Jira/GitHub above the stages, each when it applies.
+  - A task being started says "starting…" at the end of its first line. A right click on a task opens a 190 px
+    popup, each part when it applies: Start work… / Start another… and Open in Linear/Jira/GitHub (or, for an
+    agent on no task, Link to a task… and Create a ticket…), Set parent…, then the stages In review, Ready and
+    Shipped (a dot, the name, a tick on the current one).
   - **The details**: the mark, the title at 14 px semibold and an open-in-browser icon; the key in `accent` with
-    its source and project; a `raised` box with the stage, priority and due date, a line per PR (`PR #88`, Open /
+    its source and project; all its labels as pills; a `raised` box with the stage, priority and due date, a line per PR (`PR #88`, Open /
     Draft / Merged / Closed, `checks ✓ ✗ …`, approved / changes requested / review required, its title) and "Move
     to" with In review, Ready, Shipped (the current one in `accent`) unless it is In progress or To do. Then
     sections behind 1 px lines, each a chevron, a name, sometimes a count badge, and text buttons at the end:
@@ -64,8 +68,12 @@ a summary of its agent's work.
   task comes back In review. It stays after the agents are gone. Otherwise In review with an agent (`idle` or
   `done`), To do without one. A PR's state moves nothing. A group's heading says in `blocked` how many of its
   tasks need you.
-- Parents: shared `cc.parents` (`{child's key: parent's key}`), set from "Set parent…" (details, right-click menu)
-  with the link popup listing "No parent" and every task that is nobody's child. Two levels: a task that is a
+- Parents: the tracker's first (Linear `parent { identifier }`, Jira `fields.parent.key`, when that issue is
+  listed), else shared `cc.parents` (`{child's key: parent's key}`), set from "Set parent…" (details, right-click
+  menu) with the link popup listing "No parent" and every task that is nobody's child. A choice between two issues
+  of one tracker also goes to shared `cc.parent.jobs`, and `cc-sync` sets it there (Linear `issueUpdate` with
+  `parentId`; Jira `PUT /issue` with `fields.parent`, asked only when the parent's `issuetype.hierarchyLevel` is
+  one above the child's), toasting how it went. Two levels: a task that is a
   parent is nobody's child. A parent's stage, mark and "needs you" come from its family's agents with its own
   Ready or Shipped; children take the parent's stage and can't be moved, but keep their own mark (by their own agents: To do's
   colour without any; with idle ones the parent's In review, Ready or Shipped). A folded parent (kept in `localStorage`)

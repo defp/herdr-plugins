@@ -176,7 +176,17 @@
           "url": "https://linear.app/acme/issue/ENG-412",
           "branchName": "eng-412-retry-webhooks",
           "project": "Platform",
-          "provider": "linear"
+          "provider": "linear",
+          "labels": [
+            {
+              "name": "backend",
+              "color": "#1e66f5"
+            },
+            {
+              "name": "reliability",
+              "color": "#df8e1d"
+            }
+          ]
         },
         {
           "identifier": "ENG-431",
@@ -188,7 +198,13 @@
           "url": "https://linear.app/acme/issue/ENG-431",
           "branchName": "eng-431-rate-limit",
           "project": "Platform",
-          "provider": "linear"
+          "provider": "linear",
+          "labels": [
+            {
+              "name": "backend",
+              "color": "#1e66f5"
+            }
+          ]
         },
         {
           "identifier": "ENG-405",
@@ -225,7 +241,21 @@
           "branchName": "eng-440-audit-export",
           "project": "Platform",
           "description": "Admins need to download the audit log for compliance reviews. CSV, filtered by date range and actor.",
-          "provider": "linear"
+          "provider": "linear",
+          "labels": [
+            {
+              "name": "compliance",
+              "color": "#8839ef"
+            },
+            {
+              "name": "admin",
+              "color": "#40a02b"
+            },
+            {
+              "name": "export",
+              "color": "#179299"
+            }
+          ]
         },
         {
           "identifier": "ENG-442",
@@ -237,7 +267,13 @@
           "url": "https://linear.app/acme/issue/ENG-442",
           "branchName": "eng-442-flaky-coupon-test",
           "project": "Web",
-          "provider": "linear"
+          "provider": "linear",
+          "labels": [
+            {
+              "name": "flaky",
+              "color": "#d20f39"
+            }
+          ]
         },
         {
           "identifier": "ENG-450",
@@ -248,7 +284,13 @@
           "url": "https://linear.app/acme/issue/ENG-450",
           "branchName": "eng-450-docs-dark-mode",
           "project": "Docs",
-          "provider": "linear"
+          "provider": "linear",
+          "labels": [
+            {
+              "name": "docs",
+              "color": "#40a02b"
+            }
+          ]
         }
       ]
     },
@@ -266,7 +308,13 @@
           "branchName": "",
           "dueDate": 2,
           "project": "Operations",
-          "description": "The staging credentials are a year old. Rotate them and update the deploy secrets."
+          "description": "The staging credentials are a year old. Rotate them and update the deploy secrets.",
+          "labels": [
+            {
+              "name": "security",
+              "color": null
+            }
+          ]
         },
         {
           "provider": "jira",
@@ -294,7 +342,13 @@
           "url": "https://github.com/acme/docs/issues/57",
           "state": "Open",
           "stateType": "unstarted",
-          "description": "Several links under /api/webhooks point at pages that moved."
+          "description": "Several links under /api/webhooks point at pages that moved.",
+          "labels": [
+            {
+              "name": "bug",
+              "color": "#d73a4a"
+            }
+          ]
         }
       ],
       "reviews": [
