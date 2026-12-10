@@ -1,5 +1,5 @@
 // Linear through its GraphQL API, with a personal API key from Settings → Security & access → Personal API keys.
-// Reads are scheduled by cc-status; moveToStarted runs only when Start from issue ticks "Move to In Progress".
+// Reads are scheduled by cc-sync; moveToStarted runs only when Start ticks "Move to In Progress".
 
 const ENDPOINT = "https://api.linear.app/graphql";
 const OPEN = new Set(["triage", "backlog", "unstarted", "started"]);
@@ -7,11 +7,17 @@ const FIELDS = "identifier title url description priority branchName dueDate sta
 
 async function gql(key, query, variables = {}) {
   if (!key) throw Object.assign(new Error("No Linear API key"), { notConfigured: true });
-  const res = await fetch(ENDPOINT, {
+  const init = {
     method: "POST",
     headers: { Authorization: key, "Content-Type": "application/json", "User-Agent": "herdr-command-center" },
     body: JSON.stringify({ query, variables }),
-  });
+  };
+  // A read that never got an answer ("error sending request") is sent again, twice at most; a write may have landed.
+  let res;
+  for (let attempt = 0; !res; attempt++) {
+    try { res = await fetch(ENDPOINT, init); }
+    catch (error) { if (attempt === 2 || query.trimStart().startsWith("mutation")) throw error; }
+  }
   let body = null;
   try { body = await res.json(); } catch {}
   if (!res.ok) throw new Error(`Linear answered ${res.status}${body?.errors?.[0]?.message ? `: ${body.errors[0].message}` : ""}`);

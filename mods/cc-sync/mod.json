@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Command Center sync",
+  "palette": [
+    { "title": "Tasks: show or hide", "command": "layout.toggle", "args": { "id": "tasks" }, "group": "Tasks", "words": "sidebar issues linear jira github" },
+    { "title": "Tasks: refresh", "command": "cc-sync.refresh", "group": "Tasks", "words": "linear jira github sync" },
+    { "title": "Tasks: settings", "command": "cc-sync.settings", "group": "Tasks", "words": "command center tokens" }
+  ]
+}

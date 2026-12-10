@@ -1,36 +1,75 @@
-// What each task in the shown space is about: your notes, and a summary of the agent's work (goal, plan, decisions and
-// assumptions, what's not done) that Summarize writes from the agent's transcript. Reads <repo>/.agents/tasks/; changes
-// come from git.
+// The Tasks sidebar, as the three blocks the layout makes of this mod:
+//   no props            the task list: Linear and Jira issues, GitHub issues, PRs that ask for your review and agents
+//                       on nothing of the kind, in stages, each with its agents and its branch's PR
+//   { pane: "notes" }   under it, the task of the tab you are in (or the one you clicked): your notes and a summary
+//                       of its agent's work, from <repo>/.agents/tasks/
+//   { button: true }    the Tasks button at the end of the tab row
+// The two panes are layout blocks, so the line between them drags like any other; a click on a pane's header folds
+// it to that header. cc-sync fetches; this reads shared state and Herdr's live data.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, agents, shared, theme, run, exec, readTextFile, watchFolder, layout, appHome } from "herdr";
+import { spaces, panes, agents, focused, shared, setShared, theme, run, exec, readTextFile, watchFolder, openOverlay, appHome, props, layout, nextCommand } from "herdr";
+import { STAGES, MANUAL, FILTERS, buildTasks, sourceOf } from "./tasks.js";
 
-const STEP = { done: ["✓", "done"], now: ["◐", "working"], todo: ["○", "dim"] };
+const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const SCRIPT = () => `${appHome()}/mods/cc-tasks/cc-task.mjs`;
+const SOURCE = { linear: "Linear", jira: "Jira", github: "GitHub", review: "GitHub" };
+const STEP = { done: ["✓", "done"], now: ["◐", "working"], todo: ["○", "dim"] };
 const KIND = { decision: ["DECISION", "accent"], assumption: ["ASSUMPTION", "working"], you_said: ["YOU SAID", "done"] };
+const PRIORITY = { 1: ["Urgent", "blocked"], 2: ["High", "working"] };
+const AGENT = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
+const PR_STATE = { open: ["Open", "accent"], draft: ["Draft", "dim"], merged: ["Merged", "done"], closed: ["Closed", "dim"] };
+const PR_CI = { pass: ["checks ✓", "done"], fail: ["checks ✗", "blocked"], pending: ["checks …", "working"] };
+const PR_REVIEW = { approved: ["approved", "done"], changes: ["changes requested", "blocked"], required: ["review required", "dim"] };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "space";
 function ago(ms) {
   const m = Math.floor((Date.now() - ms) / 60_000);
   return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
 }
-// The wall-clock time a summary was written: today just the time, else the day before it.
-function at(ms) {
-  const d = new Date(ms), now = new Date();
-  const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
-  if (d.toDateString() === now.toDateString()) return time;
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return `yesterday ${time}`;
-  const day = `${d.getMonth() + 1}/${d.getDate()}`;
-  return d.getFullYear() === now.getFullYear() ? `${day} ${time}` : `${d.getFullYear()}/${day} ${time}`;
+
+// A due date is a plain day (YYYY-MM-DD), read against today's local day.
+function due(item) {
+  const [y, m, d] = String(item?.dueDate ?? "").slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((new Date(y, m - 1, d) - today) / 86_400_000);
+  return { label: days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : days < 0 ? `Overdue ${-days}d` : `Due ${MONTHS[m - 1]} ${d}`,
+    tone: days < 0 ? "blocked" : days <= 1 ? "working" : "dim" };
 }
-function find(node, id) {
+
+function findNode(node, id) {
   if (node?.id === id) return node;
-  for (const child of node?.children ?? []) { const f = find(child, id); if (f) return f; }
+  for (const child of node?.children ?? []) { const found = findNode(child, id); if (found) return found; }
   return null;
 }
+
+const PANES = { list: "tasks-list", notes: "tasks-notes" };
+const HEADER = 32;
+
+const isFolded = (which) => { const px = findNode(layout(), PANES[which])?.size?.px; return px !== undefined && px <= HEADER + 1; };
+
+// Folds a pane to its header and gives the other the room, or opens it again with both as they were before.
+function togglePane(which) {
+  const root = layout(), other = which === "list" ? "notes" : "list";
+  const size = { list: findNode(root, PANES.list)?.size, notes: findNode(root, PANES.notes)?.size };
+  if (!size.list || !size.notes) return;
+  const resize = (name, to) => run("layout.resize", { id: PANES[name], ...to });
+  if (isFolded(which)) {
+    const was = shared("cc.tasks.sizes") ?? { list: { weight: 1 }, notes: { px: 420 } };
+    resize("list", was.list);
+    resize("notes", was.notes);
+  } else {
+    if (!isFolded(other)) setShared("cc.tasks.sizes", size);
+    resize(which, { px: HEADER });
+    resize(other, { weight: 1 });
+  }
+}
+
+// ENG-412 as it is; a GitHub issue or PR as repo#12.
+const label = (item) => (item.repo ? `${item.repo.split("/").pop()}#${item.number}` : item.identifier);
 
 // A tab's own section of the space's notes file ("## <tab>"), or the whole file for an issue's notes, without its title.
 function notesSection(text, section) {
@@ -40,261 +79,264 @@ function notesSection(text, section) {
   return (part ? part.slice(`## ${section}`.length) : "").trim();
 }
 
-// The Linear or Jira issue on the branch (a file of its own), else the space's file and a
-// section for the tab.
-function keyOf(branch, space, tab) {
-  const issues = [...(shared("cc.linear")?.issues ?? []), ...(shared("cc.jira")?.issues ?? [])];
-  const b = (branch ?? "").toLowerCase();
-  const hit = b && issues.find((i) => b === (i.branchName ?? "").toLowerCase() || b.includes(i.identifier.toLowerCase()));
-  if (hit) return { key: hit.identifier, issue: hit, file: `${hit.identifier}.md`, section: null, heading: `${hit.identifier}: ${hit.title}` };
-  const teams = [...new Set(issues.map((i) => i.identifier.split("-")[0].toLowerCase()))].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const m = b && teams.length ? b.match(new RegExp(`(?:^|[^a-z])(${teams.join("|")})-(\\d+)`)) : null;
-  if (m) { const id = `${m[1].toUpperCase()}-${m[2]}`; return { key: id, issue: null, file: `${id}.md`, section: null, heading: id }; }
-  return { key: `${slug(space.name)}--${slug(tab.name)}`, issue: null, file: `${slug(space.name)}.md`, section: tab.name, heading: space.name };
-}
-
 export default class Tasks extends View {
   init(_props, cx) {
-    this.roots = {};
-    this.summaries = {};
-    this.changes = {};
+    this.role = props()?.button ? "button" : props()?.pane === "notes" ? "notes" : "list";
+    if (this.role === "button") return;
+    this.folded = JSON.parse(localStorage.getItem("folded") ?? "{}");
+    this.filter = new Set(JSON.parse(localStorage.getItem("filter") ?? "[]"));
+    this.files = {};
     this.watching = new Set();
     this.running = {};
-    this.clearing = {};
     this.message = {};
-    this.selected = null;
-    cx.timer.every(30_000, (cx) => { if (this.visible()) { this.loadChanges(cx, true); cx.notify(); } });
+    cx.timer.every(60_000, (cx) => cx.notify());
+    // `cc-tasks.list` and `cc-tasks.notes` (a key, or `herdr-app do`) fold and unfold a pane, as its header does.
+    if (this.role === "list") cx.spawn(async (cx) => {
+      for (;;) { const c = await nextCommand(); if (c in PANES) togglePane(c); cx.notify(); }
+    });
   }
 
-  visible() {
-    const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
-    return panel && !panel.hidden && body?.active === "tasks";
-  }
-
-  // Each tab of the shown space with its repo, branch and task key.
-  tasks(cx) {
-    const space = spaces().find((s) => s.active);
-    if (!space) return { space: null, list: [] };
-    const all = panes();
-    const list = [];
-    for (const tab of space.tabs) {
-      const pane = all.find((p) => p.tab === tab.id && p.cwd && p.terminal);
-      if (!pane) continue;
-      if (!(pane.cwd in this.roots)) {
-        this.roots[pane.cwd] = undefined;
-        cx.spawn(async (cx) => {
-          const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: pane.cwd, on: space.machine }).catch(() => null);
-          this.roots[pane.cwd] = r?.code === 0 ? r.stdout.trim() : null;
-          cx.notify();
-        });
-      }
-      const root = this.roots[pane.cwd];
-      if (!root) continue;
-      const k = keyOf(pane.branch, space, tab);
-      const agent = agents().find((a) => a.tab === tab.id);
-      const agentCwd = agent && all.find((p) => p.pane === agent.pane)?.cwd;
-      list.push({ ...k, tab, root, cwd: pane.cwd, agentCwd: agentCwd ?? pane.cwd, branch: pane.branch, agent, machine: space.machine });
-    }
-    return { space, list };
-  }
-
-  load(cx, task) {
-    const dir = `${task.root}/.agents/tasks`;
-    if (!this.watching.has(dir) && !task.machine) {
+  // Notes and summary of a task, read once and again whenever its folder changes.
+  load(cx, n) {
+    const dir = `${n.root}/.agents/tasks`;
+    if (!this.watching.has(dir)) {
       this.watching.add(dir);
       cx.spawn(async (cx) => {
         for (;;) {
           // A repo with no notes folder yet can't be watched: look again in a while rather than at once.
           if (!(await watchFolder(dir).then(() => true, () => false))) await cx.sleep(30_000);
-          for (const k of Object.keys(this.summaries)) if (this.summaries[k]?.dir === dir) delete this.summaries[k];
+          for (const k of Object.keys(this.files)) if (this.files[k].dir === dir) delete this.files[k];
           cx.notify();
         }
       });
     }
-    if (task.key in this.summaries) return;
-    this.summaries[task.key] = { dir, loading: true };
+    const id = `${dir}/${n.key}`;
+    if (this.files[id]) return this.files[id];
+    this.files[id] = { dir };
     cx.spawn(async (cx) => {
-      const [text, md] = await Promise.all([
-        readTextFile(`${dir}/.summary/${task.key}.json`, { on: task.machine }).catch(() => null),
-        readTextFile(`${dir}/${task.file}`, { on: task.machine }).catch(() => null),
+      const [json, md] = await Promise.all([
+        readTextFile(`${dir}/.summary/${n.key}.json`).catch(() => null),
+        readTextFile(`${dir}/${n.file}`).catch(() => null),
       ]);
-      let data = null;
-      try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-      this.summaries[task.key] = { dir, data, notes: notesSection(md, task.section) };
+      let summary = null;
+      try { summary = json ? JSON.parse(json) : null; } catch {}
+      this.files[id] = { dir, summary, notes: notesSection(md, n.section) };
       cx.notify();
     });
+    return this.files[id];
   }
 
-  loadChanges(cx, force) {
-    const task = this.current;
-    if (!task || (!force && this.changes[task.key])) return;
-    this.changes[task.key] ??= { files: [], commits: 0 };
-    cx.spawn(async (cx) => {
-      const on = task.machine, cwd = task.cwd;
-      // The branch's base: the remote's default branch, else a local main or master, else just uncommitted work.
-      let base = "HEAD";
-      for (const ref of ["origin/HEAD", "origin/main", "origin/master", "main", "master"]) {
-        const r = await exec("git", ["merge-base", "HEAD", ref], { cwd, on }).catch(() => null);
-        if (r?.code === 0 && r.stdout.trim()) { base = r.stdout.trim(); break; }
-      }
-      const diff = await exec("git", ["diff", "--numstat", base], { cwd, on }).catch(() => null);
-      const log = await exec("git", ["rev-list", "--count", `${base}..HEAD`], { cwd, on }).catch(() => null);
-      const files = (diff?.stdout ?? "").split("\n").filter(Boolean).map((l) => { const [a, d, path] = l.split("\t"); return { path, add: a, del: d }; });
-      // New files git doesn't track yet count too: every line is an addition.
-      const added = await exec("sh", ["-c", "git ls-files --others --exclude-standard -z | xargs -0 -r wc -l 2>/dev/null | grep -v ' total$'"], { cwd, on }).catch(() => null);
-      for (const line of (added?.stdout ?? "").split("\n").filter(Boolean)) {
-        const m = line.trim().match(/^(\d+)\s+(.+)$/);
-        if (m) files.push({ path: m[2], add: m[1], del: "0" });
-      }
-      // Task notes are not code: never count them as changes.
-      this.changes[task.key] = { files: files.filter((f) => !f.path.startsWith(".agents/")), commits: Number(log?.stdout.trim() ?? 0) || 0 };
-      cx.notify();
-    });
-  }
-
-  // Your notes in their own tab: the settings' editor on the file, with the tab's "## <tab>" section in it, and the
-  // repo as the folder. `exec` replaces the shell Herdr starts programs under, so quitting the editor ends the
-  // terminal and its tab instead of leaving a shell behind.
-  openNotes(cx, task) {
-    const dir = `${task.root}/.agents/tasks`;
-    const editor = (shared("cc.settings")?.notes?.editor ?? "nvim").trim();
-    const command = (editor || "nvim").split(/\s+/);
-    const argv = command[0] === "exec" ? [...command] : ["exec", ...command];
-    argv.push(`${dir}/${task.file}`);
-    cx.spawn(async () => {
-      if (task.machine) await exec("mkdir", ["-p", dir], { on: task.machine }).catch(() => null);
-      else await exec("node", [SCRIPT(), "notes", JSON.stringify({ root: task.root, file: task.file, section: task.section, heading: task.heading })]).catch(() => null);
-      run("terminal.open", { argv, folder: task.root, place: "tab", name: `Notes: ${task.file.replace(/\.md$/, "")}` });
-    });
-  }
-
-  // A Haiku run over the tab's agent's transcript, since the last summary (cc-task.mjs summarize): up to three minutes.
-  summarize(cx, task, title) {
-    if (this.running[task.key] || this.clearing[task.key] || !task.agent) return;
-    this.running[task.key] = true;
-    delete this.message[task.key];
-    cx.notify();
-    const arg = JSON.stringify({ root: task.root, key: task.key, file: task.file, section: task.section, title, branch: task.branch,
-      agent: task.agent.app ?? task.agent.program?.key, cwd: task.agentCwd, terminal: task.agent.address });
-    cx.spawn(async (cx) => {
-      const r = await exec("node", [SCRIPT(), "summarize", arg], { cwd: task.root, timeout: 240_000 }).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
-      delete this.running[task.key];
-      const said = (r.code === 0 ? r.stdout : r.stderr || r.stdout || "Summarize failed").trim().split("\n").pop();
-      if (said) this.message[task.key] = { text: said, error: r.code !== 0 };
-      delete this.summaries[task.key];
-      cx.notify();
-    });
-  }
-
-  // Deletes the stored summary (cc-task.mjs clear), so the panel shows the notes alone until Summarize runs again.
-  clear(cx, task) {
-    if (this.running[task.key] || this.clearing[task.key] || !this.summaries[task.key]?.data) return;
-    this.clearing[task.key] = true;
-    delete this.message[task.key];
-    this.summaries[task.key].data = null;
+  // cc-task.mjs does the file work: `notes` makes the file (and the tab's section) before the editor opens it,
+  // `summarize` is one Haiku run over the agent's transcript since the last summary, `clear` deletes the summary.
+  script(cx, n, command, arg, timeout) {
+    if (this.running[n.key]) return;
+    this.running[n.key] = command;
+    delete this.message[n.key];
     cx.notify();
     cx.spawn(async (cx) => {
-      const arg = JSON.stringify({ root: task.root, key: task.key });
-      const r = await exec("node", [SCRIPT(), "clear", arg]).catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
-      delete this.clearing[task.key];
-      const said = (r.code === 0 ? r.stdout : r.stderr || r.stdout || "Couldn't clear the summary").trim().split("\n").pop();
-      if (said) this.message[task.key] = { text: said, error: r.code !== 0 };
-      delete this.summaries[task.key];
+      const r = await exec("node", [SCRIPT(), command, JSON.stringify(arg)], { cwd: n.root, timeout })
+        .catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+      delete this.running[n.key];
+      const said = (r.code === 0 ? r.stdout : r.stderr || r.stdout || `${command} failed`).trim().split("\n").pop();
+      if (command === "notes") {
+        if (r.code === 0) this.edit(`${n.root}/.agents/tasks/${n.file}`, n.root, `Notes: ${n.file.replace(/\.md$/, "")}`);
+      } else if (said) this.message[n.key] = { text: said, error: r.code !== 0 };
+      delete this.files[`${n.root}/.agents/tasks/${n.key}`];
       cx.notify();
     });
+  }
+
+  // `exec` replaces the shell Herdr starts programs under, so quitting the editor closes its tab.
+  edit(file, folder, name) {
+    const editor = (shared("cc.settings")?.notes?.editor ?? "").trim().split(/\s+/).filter(Boolean);
+    run("terminal.open", { argv: ["exec", ...(editor.length ? editor : ["nvim"]), file], folder, place: "tab", name });
+  }
+
+  // Ready and Merged are kept per task in shared "cc.stage"; In review is the absence of either. Tasks that are gone
+  // (a closed tab, an issue its tracker finished) drop out here.
+  move(task, stage, tasks) {
+    const live = new Set(tasks.map((t) => t.key));
+    const chosen = Object.fromEntries(Object.entries(shared("cc.stage") ?? {}).filter(([key]) => live.has(key) && key !== task.key));
+    if (stage !== "review") chosen[task.key] = stage;
+    setShared("cc.stage", chosen);
+  }
+
+  // Sits where sheet-tabs' own Files and Changes buttons end, and looks like them.
+  button(t) {
+    const column = findNode(layout(), "tasks"), on = Boolean(column) && !column.hidden;
+    return h_flex().size_full().items_end().justify_end().pr(12)
+      .child(h_flex().h(35).items_center()
+        .child(h_flex().id("cc-tasks-toggle").h(28).px(9).gap(6).flex_none().items_center().rounded(7).text_size(12.5)
+          .when(on, (el) => el.bg(t.selected)).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("layout.toggle", { id: "tasks" }))
+          .child(svg("mods/cc-tasks/tasks.svg").size(14)).child("Tasks")));
   }
 
   render(cx) {
     const t = theme();
-    const { space, list } = this.tasks(cx);
-    const activeTab = space?.tabs.find((x) => x.active);
-    if (!list.some((x) => x.key === this.selected)) this.selected = (list.find((x) => x.tab.id === activeTab?.id) ?? list[0])?.key ?? null;
-    const task = list.find((x) => x.key === this.selected) ?? null;
-    if (task?.key !== this.current?.key) { this.current = task; this.loadChanges(cx, false); }
-    this.current = task;
-    for (const x of list) this.load(cx, x);
-    const s = task ? this.summaries[task.key]?.data : null;
-    const title = task ? task.issue?.title ?? s?.title ?? (task.section ? `${space.name} › ${task.tab.name}` : task.key) : "";
-    const running = task && this.running[task.key];
-    const clearing = task && this.clearing[task.key];
-    const message = task && this.message[task.key];
-    const notes = task ? this.summaries[task.key]?.notes : "";
-    const changes = task ? this.changes[task.key] : null;
-    const pr = task && (shared("cc.github")?.prs ?? []).find((p) => p.branch === task.branch);
-    const snippet = task?.agent?.status === "blocked" ? (shared("cc.snippets") ?? {})[task.agent.address] : null;
+    if (this.role === "button") return this.button(t);
+    const settings = shared("cc.settings") ?? {};
+    const sources = ["linear", "jira", "github"].map((name) => ({ name, ...(settings[name] ?? {}), ...(shared(`cc.${name}`) ?? {}) }));
+    const tasks = buildTasks({ linear: shared("cc.linear"), jira: shared("cc.jira"), github: shared("cc.github"),
+      repos: shared("cc.repos")?.byCwd, chosen: shared("cc.stage") }, { agents: agents(), panes: panes(), spaces: spaces() });
+    // The open task follows the tab you are in; a click on another holds until you change tabs.
+    const tab = focused()?.tab ?? null, picked = shared("cc.tasks.picked");
+    const open = (picked?.tab === tab && tasks.find((x) => x.key === picked.key)) || tasks.find((x) => x.agents.some((a) => a.tab === tab)) || null;
+    const starting = new Set((shared("cc.start.jobs") ?? []).map((j) => `${j.item.provider}:${j.item.identifier}`));
+    const stop = (_e, cx) => cx.stop_propagation();
 
-    const label = (text, right) => h_flex().gap(8).items_center().pb(2)
-      .child(div().text_size(11).font_medium().text_color(t.dim).child(text))
-      .when(Boolean(right), (el) => el.child(div().flex_1()).child(right));
-    const button = (id, text, primary, action) => div().id(id).flex_none().px(10).py(4).rounded(5).text_size(11.5).font_medium().border_1()
+    const button = (id, text, primary, action) => div().id(id).flex_none().px(9).py(3).rounded(5).text_size(11.5).font_medium().border_1()
       .border_color(primary ? t.solid : t.border).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
-      .when(Boolean(action), (el) => el.hover((st) => st.opacity(0.85)).on_click((_e, cx) => action(cx)))
+      .when(Boolean(action), (el) => el.cursor_pointer().hover((s) => s.opacity(0.85)).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); action(cx); }))
       .when(!action, (el) => el.opacity(0.5)).child(text);
-    const dot = (status) => status === "working" ? div().size(9).rounded(5).border_2().border_color(t.working)
-      : div().size(8).rounded(4).bg(status ? t[status] : t.dim);
+    const icon = (id, path, tip, action) => div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted)
+      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip).on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); action(); }).child(svg(path).size(14));
+    // A task's key (ENG-412, docs#57), which opens the issue or PR in the browser.
+    const key = (item) => div().id(`key-${item.provider}-${item.identifier}`).flex_none().text_size(11).text_color(t.accent).cursor_pointer()
+      .hover((s) => s.opacity(0.7)).tooltip(`Open in ${SOURCE[item.provider]}`).on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); exec("open", [item.url]); }).child(label(item));
+    // A pane's header: a click anywhere on it but its buttons folds the pane, or opens it again.
+    const head = (which, ...children) => h_flex().id(`cc-${which}-head`).h(HEADER).flex_none().pl(10).pr(6).gap(6).items_center().cursor_pointer()
+      .on_click(() => togglePane(which))
+      .child(svg(ICON(isFolded(which) ? "chevron-right" : "chevron-down")).size(11).flex_none().text_color(t.dim))
+      .children(children);
+    const heading = (text) => div().pt(4).text_size(10.5).font_medium().text_color(t.dim).child(text);
+    const start = (task) => starting.has(task.key) ? div().flex_none().text_size(11).text_color(t.dim).child("starting…")
+      : button(`start-${task.key}`, task.agents.length ? "Start another" : "Start", false,
+        () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item: task.item } }));
 
-    const listRow = (x) => h_flex().id(`tk-${x.key}`).px(8).py(6).gap(8).items_center().rounded(6).text_size(12.5)
-      .bg(x.key === this.selected ? t.selected : t.background).hover((st) => st.bg(t.hover))
-      .on_click((_e, cx) => { this.selected = x.key; cx.notify(); })
-      .child(dot(x.tab.status))
-      .child(div().flex_none().text_size(11).text_color(t.accent).child(x.issue || /^[A-Z]+-\d+$/.test(x.key) ? x.key : ""))
-      .child(div().flex_1().min_w(0).truncate().child(x.issue?.title ?? x.tab.name))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(x.tab.name));
+    const agentLine = (task, a) => h_flex().id(`ag-${task.key}-${a.address}`).gap(7).items_center().text_size(11.5).text_color(t.muted).cursor_pointer()
+      .hover((s) => s.text_color(t.foreground)).on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); run("space.select", { id: a.space }); run("tab.select", { id: a.tab }); run("pane.focus", { terminal: a.address }); })
+      .child(a.status === "working" ? svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)
+        : div().size(7).mx(2).flex_none().rounded(4).bg(t[a.status] ?? t.dim))
+      // An agent that is its own task has its name as the title already.
+      .when(Boolean(task.item) || a.label !== task.title, (el) => el.child(div().flex_none().max_w(200).truncate().child(a.label)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(a.spaceName))
+      .child(div().flex_none().text_color(a.status === "blocked" ? t.blocked : a.status === "done" ? t.done : t.dim).child(AGENT[a.status] ?? a.status));
 
-    const body = !task ? [div().p(20).text_color(t.dim).child(space ? "No tabs in a git repo here" : "No space")]
-      : [
-        v_flex().gap(3)
-          .child(div().text_size(15).font_semibold().child(title))
-          .child(div().text_size(11).text_color(t.dim).child(`.agents/tasks/${task.file}${s?.updatedAt ? ` · summarized ${ago(s.updatedAt)} at ${at(s.updatedAt)}` : ""}`)),
-        ...(snippet ? [v_flex().p(10).gap(6).rounded(8).bg(t.raised).border_1().border_color(t.blocked)
-          .child(div().text_size(11).font_semibold().text_color(t.blocked).child("WAITING ON YOU"))
-          .child(div().text_size(12.5).child(snippet))
-          .child(h_flex().child(button("tk-open", "Open", true, () => run("agent.focus", { terminal: task.agent.address }))))] : []),
-        ...(notes ? [v_flex().gap(3).child(label("YOUR NOTES"))
-          .children(notes.split("\n").filter((l) => l.trim()).map((l, n) => div().id(`nt-${n}`).text_size(12.5)
-            .text_color(/^#/.test(l) ? t.muted : t.foreground).child(l.replace(/^#+\s*/, ""))))] : []),
-        ...(!s ? (notes ? [] : [div().text_size(12.5).text_color(t.dim).child("No notes or summary yet. Open notes to write yours; Summarize reads the agent's transcript.")]) : [
-          v_flex().gap(4).child(label("GOAL")).child(div().text_size(12.5).text_color(t.foreground).child(s.goal)),
-          ...(s.steps?.length ? [v_flex().gap(3)
-            .child(label("PLAN", s.planFile ? div().text_size(11).text_color(t.accent).truncate().child(s.planFile.split("/").pop()) : null))
-            .children(s.steps.map((st, n) => h_flex().id(`st-${n}`).gap(8).items_start().text_size(12.5)
-              .child(div().w(14).flex_none().text_color(t[STEP[st.state]?.[1] ?? "dim"]).child(STEP[st.state]?.[0] ?? "○"))
-              .child(div().flex_1().min_w(0).text_color(st.state === "done" ? t.muted : t.foreground).child(st.text))))] : []),
-          ...(s.decisions?.length ? [v_flex().gap(5).child(label("DECISIONS AND ASSUMPTIONS"))
-            .children(s.decisions.map((d, n) => h_flex().id(`dc-${n}`).gap(8).items_start().text_size(12.5)
-              .child(div().flex_none().mt(1).px(5).py(1).rounded(4).bg(t.raised).text_size(9.5).font_semibold().text_color(t[KIND[d.kind]?.[1] ?? "muted"]).child(KIND[d.kind]?.[0] ?? d.kind))
-              .child(div().flex_1().min_w(0).text_color(t.foreground).child(d.text))))] : []),
-        ]),
-        v_flex().gap(3)
-          .child(label("CHANGES", div().text_size(11).text_color(t.dim).child([
-            changes?.commits ? `${changes.commits} commit${changes.commits === 1 ? "" : "s"}` : "",
-            pr ? `PR #${pr.number} ${pr.ci === "fail" ? "✗" : pr.ci === "pass" ? "✓" : "⋯"}` : "",
-          ].filter(Boolean).join(" · "))))
-          .children((changes?.files ?? []).slice(0, 8).map((f, n) => h_flex().id(`ch-${n}`).gap(10).text_size(11.5)
-            .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(f.path))
-            .child(div().text_color(t.done).child(f.add === "-" ? "" : `+${f.add}`))
-            .child(div().text_color(t.blocked).child(f.del === "-" || f.del === "0" ? "" : `−${f.del}`))))
-          .when(!(changes?.files ?? []).length, (el) => el.child(div().text_size(12).text_color(t.dim).child("No changes against the base branch"))),
-        ...(s?.notDone?.length ? [v_flex().gap(3).child(label("NOT DONE OR RISKY"))
-          .children(s.notDone.map((r, n) => h_flex().id(`nd-${n}`).gap(8).text_size(12.5)
-            .child(div().flex_none().text_color(t.working).child("!")).child(div().flex_1().min_w(0).child(r))))] : []),
+    const prLine = (task, pr) => {
+      const parts = [PR_STATE[pr.state], pr.state === "open" || pr.state === "draft" ? PR_CI[pr.ci] : null, pr.state === "open" ? PR_REVIEW[pr.review] : null].filter(Boolean);
+      return h_flex().id(`pr-${task.key}`).gap(7).items_center().text_size(11.5).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); exec("open", [pr.url]); })
+        .child(svg(ICON("git-compare")).size(11).flex_none())
+        .child(div().flex_none().child(`#${pr.number}`))
+        .children(parts.map(([text, tone]) => div().flex_none().text_color(t[tone]).child(text)))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(task.item?.provider === "review" ? `by ${pr.author}` : pr.title));
+    };
+
+    const detail = (task) => {
+      const n = task.notes, files = n ? this.load(cx, n) : null, s = files?.summary, busy = n && this.running[n.key], said = n && this.message[n.key];
+      const canRead = n?.agent && ["claude-code", "claude", "pi"].includes(n.agent.app);
+      return v_flex().id("cc-task-open").flex_1().min_h(0).overflow_y_scrollbar().px(12).pb(12).gap(8)
+        .when(Boolean(task.item?.description) && !task.agents.length, (el) => el.child(div().text_size(12).text_color(t.muted).child(`${task.item.description.trim().slice(0, 280)}…`)))
+        .child(h_flex().gap(6).flex_wrap()
+          .when(Boolean(task.item), (el) => el.child(button(`open-${task.key}`, `Open in ${SOURCE[task.item.provider]}`, false, () => exec("open", [task.item.url]))).child(start(task)))
+          .when(Boolean(n), (el) => el
+            .child(button(`notes-${task.key}`, "Open notes", false, (cx) => this.script(cx, n, "notes", { root: n.root, file: n.file, section: n.section, heading: n.heading })))
+            .child(button(`sum-${task.key}`, busy === "summarize" ? "Summarizing…" : "Summarize", false, busy || !canRead ? null
+              : (cx) => this.script(cx, n, "summarize", { root: n.root, key: n.key, file: n.file, section: n.section, title: task.title, branch: n.agent.branch,
+                agent: n.agent.app, cwd: n.agent.cwd, terminal: n.agent.address }, 240_000)))
+            .when(Boolean(s), (el) => el.child(button(`clear-${task.key}`, "Clear", false, busy ? null : (cx) => this.script(cx, n, "clear", { root: n.root, key: n.key }))))))
+        .when(Boolean(task.movable), (el) => el.child(h_flex().gap(6).items_center().text_size(11.5).text_color(t.dim).child("Move to")
+          .children(STAGES.filter(([id]) => MANUAL.includes(id)).map(([id, name]) => {
+            const on = task.stage === id;
+            return div().id(`mv-${task.key}-${id}`).px(7).py(2).rounded(5).border_1().border_color(on ? t.accent : t.border).text_color(on ? t.accent : t.muted)
+              .cursor_pointer().hover((st) => st.bg(t.hover)).on_mouse_down("left", stop)
+              .on_click((_e, cx) => { cx.stop_propagation(); this.move(task, id, tasks); cx.notify(); }).child(name);
+          }))))
+        .when(Boolean(said) || (Boolean(n) && !canRead), (el) => el.child(div().text_size(11).text_color(said?.error ? t.blocked : t.dim)
+          .child(said?.text ?? "Summarize reads Claude Code and pi transcripts only")))
+        .when(Boolean(files?.notes), (el) => el.child(heading("YOUR NOTES")).child(v_flex().gap(2)
+          .children(files.notes.split("\n").filter((l) => l.trim()).map((l) => div().text_size(12).text_color(/^#/.test(l) ? t.muted : t.foreground).child(l.replace(/^#+\s*/, ""))))))
+        .when(Boolean(s), (el) => el
+          .child(heading(`GOAL · summarized ${ago(s.updatedAt)}`)).child(div().text_size(12).child(s.goal))
+          .when(Boolean(s.steps?.length), (el) => el.child(heading("PLAN")).child(v_flex().gap(2).children(s.steps.map((st) => h_flex().gap(7).items_start().text_size(12)
+            .child(div().w(12).flex_none().text_color(t[STEP[st.state]?.[1] ?? "dim"]).child(STEP[st.state]?.[0] ?? "○"))
+            .child(div().flex_1().min_w(0).text_color(st.state === "done" ? t.muted : t.foreground).child(st.text))))))
+          .when(Boolean(s.decisions?.length), (el) => el.child(heading("DECISIONS AND ASSUMPTIONS")).child(v_flex().gap(4).children(s.decisions.map((d) => h_flex().gap(7).items_start().text_size(12)
+            .child(div().flex_none().mt(1).px(4).rounded(4).bg(t.raised).text_size(9.5).font_semibold().text_color(t[KIND[d.kind]?.[1] ?? "muted"]).child(KIND[d.kind]?.[0] ?? d.kind))
+            .child(div().flex_1().min_w(0).child(d.text))))))
+          .when(Boolean(s.notDone?.length), (el) => el.child(heading("NOT DONE OR RISKY")).child(v_flex().gap(2).children(s.notDone.map((r) => h_flex().gap(7).text_size(12)
+            .child(div().flex_none().text_color(t.working).child("!")).child(div().flex_1().min_w(0).child(r)))))))
+        .when(Boolean(n) && !files?.notes && !s && !said, (el) => el.child(div().text_size(11.5).text_color(t.dim).child("No notes or summary yet. Open notes to write yours; Summarize reads the agent's transcript.")))
+        .when(!n, (el) => el.child(div().text_size(11.5).text_color(t.dim).child("Notes and a summary come with an agent on this computer, in a git repo.")));
+    };
+
+    if (this.role === "notes") {
+      return v_flex().id("cc-task-notes").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(12.5)
+        .child(head("notes",
+          ...(open?.item ? [key(open.item)] : []),
+          div().flex_1().min_w(0).truncate().when(Boolean(open), (el) => el.font_medium()).when(!open, (el) => el.text_color(t.dim))
+            .child(open?.title ?? "Notes and summary")))
+        .when(!isFolded("notes"), (el) => el.child(open ? detail(open)
+          : div().px(12).text_size(11.5).text_color(t.dim).child("The task of the tab you are in shows here, or the one you click in the list.")));
+    }
+
+    const row = (task) => {
+      const { item } = task, on = open === task, pri = PRIORITY[item?.priority], when = due(item);
+      return v_flex().id(`task-${task.key}`).w_full().px(12).py(7).gap(4).cursor_pointer()
+        .when(on, (el) => el.bg(t.raised)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+        .on_click(() => { setShared("cc.tasks.picked", { key: task.key, tab }); if (isFolded("notes")) togglePane("notes"); })
+        .child(h_flex().gap(7).items_center()
+          .when(Boolean(item), (el) => el.child(key(item)))
+          .when(item?.provider === "review", (el) => el.child(div().flex_none().px(4).rounded(4).bg(t.raised).text_size(9.5).font_semibold().text_color(t.working).child("REVIEW")))
+          .child(div().flex_1().min_w(0).text_size(12.5).truncate().child(task.title))
+          .when(Boolean(pri), (el) => el.child(div().flex_none().text_size(11).text_color(t[pri[1]]).child(pri[0])))
+          .when(Boolean(when), (el) => el.child(div().flex_none().text_size(11).text_color(t[when.tone]).child(when.label)))
+          .when(Boolean(item) && !task.agents.length && !on, (el) => el.child(start(task))))
+        .children(task.agents.map((a) => agentLine(task, a)))
+        .when(Boolean(task.pr), (el) => el.child(prLine(task, task.pr)));
+    };
+
+    // No pill on shows everything; with some on, only their tasks. A source that is turned off has no pill.
+    const pills = FILTERS.filter(([id]) => settings[id]?.enabled !== false);
+    const wanted = pills.filter(([id]) => this.filter.has(id)).map(([id]) => id);
+    const shown = wanted.length ? tasks.filter((x) => wanted.includes(sourceOf(x))) : tasks;
+    const pill = ([id, name]) => {
+      const active = this.filter.has(id);
+      return h_flex().id(`filter-${id}`).flex_none().h(22).px(8).gap(5).items_center().rounded(11).border_1().text_size(11.5).cursor_pointer()
+        .border_color(active ? t.accent : t.border).text_color(active ? t.accent : t.muted).hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => {
+          if (active) this.filter.delete(id); else this.filter.add(id);
+          localStorage.setItem("filter", JSON.stringify([...this.filter]));
+          cx.notify();
+        })
+        .child(name).child(div().text_color(t.dim).child(String(tasks.filter((x) => sourceOf(x) === id).length)));
+    };
+
+    const section = ([id, name]) => {
+      const list = shown.filter((x) => x.stage === id), folded = Boolean(this.folded[id]);
+      return [
+        h_flex().id(`stage-${id}`).px(12).pt(10).pb(3).gap(6).items_center().text_size(11).cursor_pointer()
+          .on_click((_e, cx) => { this.folded[id] = !folded; localStorage.setItem("folded", JSON.stringify(this.folded)); cx.notify(); })
+          .child(svg(ICON(folded ? "chevron-right" : "chevron-down")).size(11).text_color(t.dim))
+          .child(div().font_semibold().text_color(t.muted).child(name.toUpperCase()))
+          .child(div().text_color(t.dim).child(String(list.length))),
+        ...(folded ? [] : list.map(row)),
       ];
+    };
 
-    return v_flex().id("cc-tasks").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().font_semibold().child("Tasks"))
-        .child(div().text_size(11).text_color(t.dim).child(space?.name ?? "")))
-      .when(list.length > 1, (el) => el.child(v_flex().flex_none().p(6).gap(1).border_b(1).border_color(t.border).children(list.map(listRow))))
-      .child(v_flex().id("cc-tasks-body").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(12).gap(14).children(body))
-      .when(Boolean(task), (el) => el.child(h_flex().flex_none().px(14).py(9).gap(8).items_center().border_t(1).border_color(t.border).bg(t.chrome)
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(message?.error ? t.blocked : t.dim).child(
-          running ? `Reading ${task.agent?.program?.name ?? "the agent"}'s transcript…`
-            : message ? message.text
-            : !task.agent ? "No agent in this tab to summarize"
-            : task.machine ? "Summarize works on this computer's spaces only" : ""))
-        .child(button("tk-diff", "Review diff", true, () => { run("tab.select", { id: task.tab.id }); run("layout.select", { stack: "panel-body", child: "changes" }); }))
-        .child(button("tk-sum", running ? "Summarizing…" : "Summarize", false, running || clearing || !task.agent || task.machine ? null : (cx) => this.summarize(cx, task, title)))
-        .when(Boolean(s) && !clearing, (el) => el.child(button("tk-clear", "Clear", false, running || task.machine ? null : (cx) => this.clear(cx, task))))
-        .child(button("tk-notes", "Open notes", false, (cx) => this.openNotes(cx, task)))));
+    const running = sources.some((s) => s.running);
+    const last = Math.max(0, ...sources.map((s) => s.at ?? 0));
+    const notices = [
+      settings.error && `command-center.json has an error: ${settings.error}`,
+      // cc-sync tries a failed read again each minute: it is worth a line only once the list is getting old.
+      ...sources.filter((s) => s.enabled && s.error && Date.now() - (s.at ?? 0) > 2 * (s.everyMin ?? 15) * 60_000).map((s) => `${SOURCE[s.name]}: ${s.error}`),
+      ...sources.filter((s) => s.enabled && s.ready === false && !settings.demo).map((s) =>
+        `${SOURCE[s.name]}: add ${s.name === "linear" ? "linear.apiKey" : "jira.site, email and apiToken"} in settings, or set enabled to false`),
+    ].filter(Boolean);
+
+    return v_flex().id("cc-tasks").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(12.5)
+      .child(head("list",
+        div().font_medium().child("Tasks"),
+        div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(running ? "checking…" : last ? ago(last) : ""),
+        icon("cc-refresh", "mods/cc-tasks/refresh.svg", "Check Linear, Jira and GitHub now", () => run("cc-sync.refresh")),
+        icon("cc-settings", ICON("settings"), "Settings (command-center.json)", () => run("cc-sync.settings"))))
+      .when(!isFolded("list"), (el) => el
+        .children(notices.map((text) => div().flex_none().px(14).py(4).text_size(11.5).text_color(t.blocked).child(text)))
+        .child(h_flex().flex_none().px(12).pt(2).pb(4).gap(5).flex_wrap().children(pills.map(pill)))
+        .child(v_flex().id("cc-tasks-list").flex_1().min_h(0).overflow_y_scrollbar().pb(10).children(STAGES.flatMap(section))));
   }
 }

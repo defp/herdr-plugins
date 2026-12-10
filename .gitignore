@@ -1,6 +1,6 @@
 .DS_Store
 node_modules/
-# Task notes written by agents (see README: Task notes)
+# Task notes and summaries (see README: Notes and summary)
 .agents/
 # Files Herdr writes into installed mod folders
 jsconfig.json

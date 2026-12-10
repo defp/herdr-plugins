@@ -1,19 +1,17 @@
 # Command Center for Herdr
 
-A [Herdr](https://herdr.dev) app layout for running many coding agents at once, built on Herdr's own `main`: the same
-spaces and agents sidebar, plus an **Inbox** of what needs you (blocked or finished agents, Slack asks, failed CI,
-review requests), your **Linear** and **Jira** issues linked to the agents working on them, a **Tasks** summary per
-issue, a **Board** of all work, and a **standup** draft.
+[Herdr](https://herdr.dev)'s own layout with one thing added: a **Tasks** sidebar on the right. It lists your Linear
+and Jira issues, the GitHub issues assigned to you, the pull requests that ask for your review and every agent that
+works on none of those, as one list in five stages: **In progress**, **In review**, **Ready**, **Merged** and
+**To do**. Each task shows its agents and its branch's pull request. A second pane under the list shows your notes
+and a summary of the agent's work for the task of the tab you are in.
 
-![Command Center: terminals with the Inbox](preview.png)
+![Command Center: the Tasks sidebar](preview.png)
 
-![The Board, with the Tasks panel](docs/board.png)
+Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, and Claude Code for summaries. Linear is read
+with a personal API key and Jira with a site URL, email and API token.
 
-Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, and Claude Code. Linear is read with a
-personal API key and Jira with a site URL, email and API token; add them in **Settings**. Slack is read through the
-claude.ai Slack connector, so connect that in claude.ai if you want it.
-
-Both screenshots are made by `node scripts/preview.mjs` from made-up data (`scripts/preview/demo.json`) in a
+The screenshot is made by `node scripts/preview.mjs` from made-up data (`scripts/preview/demo.json`) in a
 separate Herdr window with its own home folder and herdr-core, so it never touches your spaces or logins.
 
 ## Install
@@ -25,117 +23,149 @@ node install.mjs --uninstall
 ```
 
 Edit here, then run `node install.mjs` again: Herdr reloads the mods in place. The installer only replaces folders
-it installed itself (marked `.cc-managed`), and binds ⌘⌥1 and ⌘⌥2 (Terminals, Board) and ⌘⌥I, ⌘⌥L, ⌘⌥J, ⌘⌥T (Inbox,
-Linear, Jira, Tasks) in `keys.json`, leaving any key you already use.
+it installed itself (marked `.cc-managed`), removes the mods earlier versions shipped, and binds ⌘⌥T (show or hide
+Tasks) for this layout in `keys.json`, leaving a key you already use. The layout starts with the choices you made
+for Herdr's own layout in Settings > Look.
 
-Themes are terminal palettes (`themes/<name>.json`: background, foreground, selection, cursor and the 16 `ansi`
-colours), installed into `themes/` next to your own. `catppuccin-latte` is a light one:
+The layout uses `catppuccin-latte` in light mode and Herdr's `graphite` in dark mode. Themes are terminal palettes
+(`themes/<name>.json`), installed into `themes/` next to your own. One you edited is kept as
+`<name>.json.before-command-center` when the installer replaces it, and `--uninstall` only deletes theme files
+still byte-for-byte the ones it copied.
+
+## Tasks
+
+| Task | From | An agent belongs to it when |
+|---|---|---|
+| Linear issue | your open issues (Linear API) | its branch is the issue's branch name, or holds the key as a word (`eng-412-…`) |
+| Jira issue | your active sprint (Jira Cloud API) | its branch holds the key as a word (`sc-1234-…`) |
+| GitHub issue | open issues assigned to you (`gh`) | its checkout has the issue's repo as a remote and its branch starts with the number (`57-…`, `gh-57-…`) |
+| Review | open PRs that ask for your review (`gh`) | its checkout has the PR's repo as a remote and its branch is the PR's |
+| Agent | every other agent | one task per tab |
+
+A task's pull request is the newest one from its agent's branch, in any GitHub repo the checkout has as a remote
+(so a fork's PR in its upstream is found), whoever opened it. With no agent, it is one of your 50 most recent PRs
+from a branch that matches the issue. It shows its number, Draft / Open / Merged, checks, and review state. Click
+it to open it; click an agent to go to its terminal; click a task's key (`SC-1234`, `docs#57`) to open the issue or
+PR in the browser.
+
+The pills under the header filter the list: **Linear**, **Jira**, **GitHub** (issues, reviews, and agents whose
+branch has a PR) and **No task** (agents with neither an issue nor a PR), each with its count. With none on,
+everything shows; a source that is turned off has no pill.
+
+The workflow the stages follow: start a task with an agent, review what it did, mark it ready, get its PR merged.
+
+| Stage | A task is there when |
+|---|---|
+| In progress | one of its agents is working |
+| In review | it has agents and none is working: they need your input, are idle, or have finished |
+| Ready | you put it there |
+| Merged | you put it there |
+| To do | it has no agent |
+
+Open a task that isn't In progress or To do and pick **In review**, **Ready** or **Merged** under "Move to". Ready
+and Merged stay as you set them: a working agent shows the task In progress meanwhile, and it stays Merged after
+its tab is closed. A PR's state moves nothing by itself; it is shown on the task for you to act on.
+
+A task its tracker calls done (or cancelled) is not listed, nor are the agents on its branch. An agent that is a
+task of its own goes when its tab is closed. To do is shown last, under the work that is under way.
+
+The **Tasks** button at the end of the tab row (or ⌘⌥T) shows and hides the sidebar. The header's ↻ checks Linear,
+Jira and GitHub now, and the gear opens the settings file. The palette has "Tasks:
+show or hide", "Tasks: refresh" and "Tasks: settings".
+
+## Start
+
+**Start** on a task without an agent (or **Start another** on an open one) asks for:
+
+- the repo (the repos open in Herdr, then every repo under `repoRoots`; a GitHub task suggests its own), and a new
+  worktree or a new tab in the repo;
+- the agent: any agent Herdr knows is installed, or a shell;
+- the model: typed, or one of Claude Code's `fable`, `opus`, `sonnet`, `haiku`. It is passed as `--model`; empty
+  means the agent's default. The last one is remembered per agent;
+- for Claude Code, plan mode, auto mode or ask first;
+- anything to add to the first message;
+- for Linear and Jira, whether to move the issue to In Progress.
+
+The dialog closes at once. In the background, `cc-sync` makes the worktree where Herdr's own New worktree puts them
+(`<worktrees.directory>/<repo>/<branch>`, default `~/.herdr/worktrees`; a branch that already has a checkout opens
+that one), reads the whole issue (description and comments), and opens a space without taking the keyboard. A toast
+says when it is ready; click it to go there. A review gets a worktree on the PR's branch (fetched from
+`refs/pull/<number>/head`, fast-forward only, so a local branch of that name with commits of its own is opened as
+it is) and a first message asking for a review. A shell gets the prompt on the clipboard.
+
+Herdr's own start (the + menu, New worktree) picks an agent but has no model, first message or setup step, which
+is why this dialog exists.
+
+### Worktree setup
+
+A new worktree is set up with `worktree.setup` from the settings, run with `sh` in the worktree, with the repo's
+main checkout in `$ROOT_WORKTREE_PATH`. The default is:
 
 ```sh
-herdr-app do app.theme '{"name":"catppuccin-latte"}'   # app.theme with no name switches back
+git-wta --setup "$ROOT_WORKTREE_PATH" .
 ```
 
-A theme you edited in `themes/` is kept as `<name>.json.before-command-center` when the installer replaces it, and
-`--uninstall` only deletes theme files still byte-for-byte the ones it copied.
+Start runs it in the new terminal ahead of the agent, so you see its output; if it fails, the agent isn't started
+and the shell stays with the error. Worktrees made with Herdr's own New worktree get it too, in a shell split below
+that closes when the setup succeeds. `"setup": ""` turns it off.
 
-## Settings
+## Notes and summary
 
-`~/.config/herdr-app/command-center.json`, edited from **Settings** in the status bar or by hand (read again each
-minute; written with mode 600). The installer writes it only when it's missing. New installs start with the paid
-Claude runs off:
+The sidebar has two panes: the task list, and under it the notes and summary of the task of the tab you are in.
+Click another task to see its own (until you change tabs). Click a pane's header to fold it to that header and
+again to open it; drag the line between the panes to change how the height is shared. A task has notes and a
+summary when it has an agent on this computer in a git repo. They live in the repo, in `.agents/tasks/` (added to
+`.git/info/exclude`): `<ISSUE>.md` for a Linear or Jira issue (also once the issue is finished and no longer
+listed, as long as the branch carries its key), `<repo>-<number>.md` for a GitHub issue or review, else
+`<space>.md` with a `## <tab>` section.
 
-| | Default | Cost |
-|---|---|---|
-| GitHub | on, every 3 min, review requests asked of you | free (`gh`) |
-| Linear | on, every 15 min, 07–22, personal API key | free (Linear API) |
-| Jira | on, every 15 min, 07–22, active sprint of your account | free (Jira Cloud API) |
-| Slack sweep | **off**; when on, hourly, 09–19, Sonnet | 30–45¢ a run on Sonnet |
-| Standup draft | **off**; when on, 23:00 on weekdays, Sonnet | about 25¢ a run |
-| Repo folders | the folders of the repos open in Herdr | |
-| Notes editor | `nvim`; any command and arguments, the notes file goes last | free |
-
-The dialog shows what a day costs at the settings you pick. Tokens are kept only in `command-center.json`
-(mode 600). The dialog's update request transiently carries them in shared state (and so in `shared.json` on disk);
-cc-status scrubs that request as soon as it reads it, and the shared settings every mod sees carry just
-`apiKeySet` / `apiTokenSet`. If cc-status stops or crashes first, the next run scrubs it and that save must be
-entered again. When Linear has no API key, or Jira is missing its site, email or token, its panel says what to add
-(with **Open settings** and **I don't use …**) and its scheduled reads wait. Slack still shows its connector's
-Connect message when signed out; a free check of Claude Code's "needs sign-in" list catches most of those first.
-
-Jira's **Sprint JQL** defaults to `assignee = currentUser() AND sprint in openSprints() ORDER BY rank ASC`; use
-`sprint in openSprints() ORDER BY rank ASC` for the whole team's sprint.
-
-## What's in it
-
-| Mod | Where | What it does |
-|---|---|---|
-| `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and Inbox · Linear · Jira · Tasks · Files · Changes buttons (⌘⌥I, ⌘⌥L, ⌘⌥J, ⌘⌥T), the Inbox count and each tab's Linear or Jira issue |
-| `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear or Jira issue and PR joined by branch) in Needs you, In progress, In review and Todo, with the issue's due date (Overdue, today, tomorrow, then the day); two agents on one issue get a card each; filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear/Jira |
-| `cc-inbox` | side panel | Blocked agents with their prompt, finished agents, Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
-| `cc-linear` | side panel | Your open Linear issues by state, each linked to every space and tab working on it (its branch name carries the identifier), with priority, due date, agent status and PR checks; Start on unlinked ones |
-| `cc-jira` | side panel | Your active sprint's Jira issues by status (Done folded), each linked to every space and tab working on it (its branch name carries the identifier), with priority, due date, agent status and PR checks; Start on unlinked ones |
-| `cc-start` | dialog | Start from issue: a new worktree on the issue's branch name where Herdr puts its own (`~/.herdr/worktrees/<repo>/<branch>`, or settings.json's `worktrees.directory`), set up with `git-wta --setup` when that is installed (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (or, for a shell, on the clipboard) (description and comments, read from the Linear or Jira API as the dialog opens), and optionally move the issue to In Progress. Start hands the worktree, its setup and its space to cc-status, so the dialog closes at once and the work carries on, with a toast when the space is ready (click it to go there) or when it isn't |
-| `cc-tasks` | side panel | For each tab of the shown space: your notes, and a summary of its agent's work (goal, plan, decisions, assumptions, what's not done) that Summarize writes from the agent's transcript, plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
-| `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
-| `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
-| `cc-status` | status bar | Status bar, and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear`, `cc.jira` and `cc.slack` to shared state. Also makes Start from issue's worktrees and runs `git-wta --setup`, in a split below, for worktrees made with Herdr's New worktree |
-
-What it runs: `git rev-parse` once per folder, `gh pr view` for each local space's feature branch every 3 minutes,
-`gh search prs user-review-requested:@me` every 5, and `hc read` once when an agent becomes blocked. Remote spaces
-and `main`/`master` branches are skipped. Click the GitHub time in the status bar to check now.
-
-Linear is read from `https://api.linear.app/graphql` with your personal API key on the schedule in settings, or
-when you click refresh. Moving an issue to In Progress is one `issueUpdate` mutation, only when you tick it in Start
-from issue. Jira is read from the Jira Cloud REST API (`/rest/api/3/search/jql`) with your site, email and API
-token, for the active sprint; Start's Move to In Progress follows the issue's workflow transition to the first
-started status. Issues bring their due date (Linear's `dueDate`, Jira's `duedate`), shown beside the priority in both
-panels and on the Board card. Neither call costs anything, and neither goes through Claude.
-
-Jira's panel groups the sprint by status (completed statuses folded), and the Board
-takes the sprint's issues for its Todo, In progress and In review columns, linked to tabs by the issue key in the
-branch name.
-
-Slack: a headless sweep of your DMs and @-mentions since the last sweep, on the schedule in settings, or Check now
-in the Inbox. Read-only Slack tools only; it never posts. It also marks earlier
-asks resolved once you've replied. Done means handled; Skip means set aside; FYIs get Seen. State is
-`~/.config/herdr-app/data/cc-slack/state.json`; Done, Skip, Seen, Undo and Clear in
-the Inbox go through cc-status, which owns that file. Urgent or dated new asks become toasts. Hand to agent opens
-Claude in plan mode in the shown space to research the answer across Slack, Linear and the code, and draft a reply.
-
-Standup: the Inbox footer holds a draft answer to "What did you accomplish?" for the previous working day (Friday on
-Monday), or for today from 18:00. Your commits in every repo under the Start dialog's folders, your PRs (`gh`), the
-day's task summaries and the Slack asks you closed (marked Done, or replied to; never skipped ones, kept two weeks even
-after Clear) are gathered locally; one Sonnet run (about $0.25) adds Linear and your own Slack messages and
-writes it. It runs at the times in settings (before the "new day from" hour it writes the previous working day, after it
-today), catches up a missed time within 12 hours if Herdr was closed or asleep, and runs on demand from Write now in the Inbox footer or `herdr-app do cc-status.standup`. Once you edit a day's draft, the
-schedule leaves it alone; Write now still replaces it (Undo brings yours back). Asking Claude to change it is one
-Sonnet run with no tools, a few cents.
-
-## Task notes
-
-A task's notes live in `<repo>/.agents/tasks/<ISSUE>.md` when the branch belongs to a Linear or Jira issue, else in
-`<repo>/.agents/tasks/<space>.md` under a `## <tab>` section; `.agents/tasks/` goes into the repo's
-`.git/info/exclude`. The Tasks panel shows your notes and the summary together:
-
-- **Open notes** opens the file in your editor (nvim by default; set the command in **Settings → Task notes**), in a new
-  tab of the space, with the tab's section already in it. Quitting the editor closes the tab.
-- **Summarize** reads the transcript of the agent running in the tab (Claude Code: the session `~/.claude/sessions`
-  names for that terminal; pi: the newest session under `~/.pi/agent/sessions` for its folder) and has Haiku
-  (about 1–2¢, 10–30 s) write `.agents/tasks/.summary/<key>.json`. Pressed again, it reads only what happened since
-  the last summary and updates it. Codex, OpenCode and other agents aren't read yet, and remote spaces can't be
-  summarized.
-- **Clear**, shown with a summary, deletes it and any `.error` file from a failed run; your notes stay, and the next
-  Summarize reads the whole transcript again.
+- **Open notes** opens the file in your editor, in a new tab; quitting the editor closes the tab.
+- **Summarize** reads the transcript of the task's first agent (Claude Code: the session `~/.claude/sessions` names
+  for that terminal; pi: the newest session under `~/.pi/agent/sessions` for its folder) and has Haiku (about 1–2¢,
+  10–30 s) write `.agents/tasks/.summary/<key>.json`: goal, plan, decisions and assumptions, what's not done.
+  Pressed again, it reads only what happened since. Other agents aren't read yet.
+- **Clear** deletes the summary; your notes stay.
 
 Nothing in `~/.claude` is changed for this.
 
+## Settings
+
+`~/.config/herdr-app/command-center.json`, edited by hand (the gear opens it in your notes editor) and read again
+each minute. The installer writes it, readable only by you, when it's missing. Tokens stay in this file: mods other
+than `cc-sync` see only whether a source is ready.
+
+| Key | Default | |
+|---|---|---|
+| `repoRoots` | `null` | folders Start lists repos from, three levels deep; `null`: the parent folders of the repos open in Herdr |
+| `notes.editor` | `"nvim"` | the command and arguments; the file goes last |
+| `worktree.setup` | `git-wta --setup "$ROOT_WORKTREE_PATH" .` | see Worktree setup |
+| `github` | `{ "enabled": true, "everyMin": 3, "reviews": "direct" }` | `"reviews": "all"` adds your teams' review requests |
+| `linear` | `{ "enabled": true, "everyMin": 15, "apiKey": "" }` | a personal API key (linear.app → Settings → Security & access) |
+| `jira` | `{ "enabled": true, "everyMin": 15, "site": "", "email": "", "apiToken": "", "jql": … }` | an API token from id.atlassian.com → Security |
+
+Jira's `jql` defaults to `assignee = currentUser() AND sprint in openSprints() ORDER BY rank ASC`; use
+`sprint in openSprints() ORDER BY rank ASC` for the whole team's sprint. A source that is on but has no token says
+so at the top of the sidebar; `"enabled": false` hides it. A read that fails is tried again each minute, and is
+mentioned there only once the list is two intervals old.
+
+## What's in it
+
+| Part | Where | What it does |
+|---|---|---|
+| `layouts/command-center.json` | | Herdr's `main` (0.1.21) with a `tasks` column in the sheet and `cc-sync` in the strip under it |
+| `cc-tasks` | right sidebar | The task list, its stages, and a task's notes and summary. Reads shared state; fetches nothing |
+| `cc-sync` | the 8 px strip under the terminals | Draws nothing. The only fetcher (Linear and Jira APIs, one `gh api graphql` request), runs Start's jobs, sets up new worktrees |
+| `cc-start` | dialog | Start: repo, agent, model, first message |
+
+`node --test test/` runs the tests of how tasks are built and staged (`mods/cc-tasks/tasks.js`).
+
+Neither Linear, Jira nor GitHub reads go through Claude or cost anything. Moving an issue to In Progress (one Linear
+`issueUpdate`, or the Jira workflow transition to the first started status) happens only when you tick it in Start.
 
 ## Credits
 
-Ideas and approaches from [Bettr](https://github.com/dissimulate/bettr) (the separate-window preview script) and
-from slack-panel in
-[sachin-philip/wizardry](https://github.com/sachin-philip/wizardry) (a headless Claude sweep for Slack asks and a
-standup draft). The code here is new.
+Ideas and approaches from [Bettr](https://github.com/dissimulate/bettr) (the separate-window preview script). The
+code here is new.
 
 ## Licence
 

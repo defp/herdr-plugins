@@ -2,14 +2,14 @@
 // Copies the Command Center layout, its cc-* mods and its themes into the Herdr app's folder.
 //   node install.mjs              install or update, then check each mod
 //   node install.mjs --switch     also switch the window to the layout
-//   node install.mjs --uninstall  remove the layout, the mods, the themes and the key bindings
+//   node install.mjs --uninstall  remove the layout, the mods, the themes and the key binding
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULTS } from "./mods/cc-status/settings.js";
+import { DEFAULTS } from "./mods/cc-sync/settings.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
@@ -17,7 +17,8 @@ const LAYOUT = "command-center";
 const MARKER = ".cc-managed";
 const SETTINGS = join(app, "command-center.json");
 const THEMES = join(app, "themes");
-const KEYS = { "cmd-alt-i": "cc-tabs.inbox", "cmd-alt-l": "cc-tabs.linear", "cmd-alt-j": "cc-tabs.jira", "cmd-alt-t": "cc-tabs.tasks", "cmd-alt-1": "cc-tabs.terminals", "cmd-alt-2": "cc-tabs.board" };
+const KEY_SECTION = `layout:${LAYOUT}`;
+const KEYS = { "cmd-alt-t": "layout.toggle:tasks" };
 const args = new Set(process.argv.slice(2));
 
 const mods = readdirSync(join(here, "mods")).filter((m) => m.startsWith("cc-"));
@@ -27,14 +28,27 @@ const herdr = (...a) => execFileSync("herdr-app", a, { encoding: "utf8", stdio: 
 function editKeys(add) {
   const file = join(app, "keys.json");
   const keys = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  keys.global ??= {};
+  // Earlier versions bound their panels' keys globally, to a tab bar mod that is gone.
+  for (const [key, action] of Object.entries(keys.global ?? {})) if (typeof action === "string" && action.startsWith("cc-tabs.")) delete keys.global[key];
+  const section = keys[KEY_SECTION] ??= {};
   for (const [key, action] of Object.entries(KEYS)) {
     if (add) {
-      if (keys.global[key] && keys.global[key] !== action) console.log(`  key ${key} is already bound to ${keys.global[key]}; left it`);
-      else keys.global[key] = action;
-    } else if (keys.global[key] === action) delete keys.global[key];
+      if (section[key] && section[key] !== action) console.log(`  key ${key} is already bound to ${section[key]}; left it`);
+      else section[key] = action;
+    } else if (section[key] === action) delete section[key];
   }
+  if (!Object.keys(section).length) delete keys[KEY_SECTION];
   writeFileSync(file, JSON.stringify(keys, null, 2) + "\n");
+}
+
+// The layout is Herdr's own with a column added, so it starts with the choices made for Herdr's (Settings > Look).
+function copyLookChoices() {
+  const file = join(app, "settings.json");
+  if (!existsSync(file)) return;
+  const settings = JSON.parse(readFileSync(file, "utf8"));
+  if (!settings.layouts?.main || settings.layouts[LAYOUT]) return;
+  settings.layouts[LAYOUT] = { ...settings.layouts.main };
+  writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
 }
 
 if (args.has("--uninstall")) {
@@ -63,8 +77,9 @@ for (const t of themes) {
 }
 console.log(`  ${themes.length} theme${themes.length === 1 ? "" : "s"}: ${themes.join(", ")}`);
 
-// New settings start with the paid sweeps off; an existing file is never touched.
-if (!existsSync(SETTINGS)) { writeFileSync(SETTINGS, JSON.stringify(DEFAULTS, null, 2) + "\n"); console.log(`  wrote default settings to ${SETTINGS}`); }
+// An existing settings file is never touched. It holds API tokens, so only you can read it.
+if (!existsSync(SETTINGS)) { writeFileSync(SETTINGS, JSON.stringify(DEFAULTS, null, 2) + "\n", { mode: 0o600 }); console.log(`  wrote default settings to ${SETTINGS}`); }
+copyLookChoices();
 
 let failed = false;
 // A mod we used to ship stays behind after an update; its marker says it's ours to remove.
