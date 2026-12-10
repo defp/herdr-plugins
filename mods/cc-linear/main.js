@@ -1,4 +1,4 @@
-// Your open Linear issues, grouped by state, each linked to the space and tab working on it (by branch name).
+// Your open Linear issues, grouped by state, each linked to every space and tab working on it (by branch name).
 // Issues come from cc-status (shared "cc.linear"); this panel only asks for a refresh.
 
 import { View, div } from "gpui-kit";
@@ -32,14 +32,18 @@ function due(issue) {
   };
 }
 
-// Linear's own branch name, or any branch that carries the identifier (eng-412-…).
-export function linkOf(issue, allPanes, allSpaces) {
+// Every tab working on the issue: Linear's own branch name, or any branch that carries the identifier (eng-412-…).
+// Two agents can work on one issue from different branches, or a sub-agent in a tab of its own, so there can be several.
+export function linksOf(issue, allPanes, allSpaces) {
   const id = issue.identifier.toLowerCase();
-  const pane = allPanes.find((p) => p.branch && (p.branch === issue.branchName || p.branch.toLowerCase().includes(id)));
-  if (!pane) return null;
-  const space = allSpaces.find((s) => s.tabs.some((t) => t.id === pane.tab));
-  const tab = space?.tabs.find((t) => t.id === pane.tab);
-  return space && tab ? { space, tab, branch: pane.branch } : null;
+  const links = new Map();
+  for (const pane of allPanes) {
+    if (!pane.branch || !(pane.branch === issue.branchName || pane.branch.toLowerCase().includes(id))) continue;
+    const space = allSpaces.find((s) => s.tabs.some((t) => t.id === pane.tab));
+    const tab = space?.tabs.find((t) => t.id === pane.tab);
+    if (tab && !links.has(tab.id)) links.set(tab.id, { space, tab, branch: pane.branch });
+  }
+  return [...links.values()];
 }
 
 export default class Linear extends View {
@@ -99,25 +103,29 @@ export default class Linear extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); action(); }).child(label);
 
     const row = (i) => {
-      const link = linkOf(i, allPanes, allSpaces);
-      const pr = link && prs.find((p) => p.branch === link.branch);
+      const links = linksOf(i, allPanes, allSpaces);
       const pri = PRIORITY[i.priority];
       const when = due(i);
-      const open = () => link ? (run("space.select", { id: link.space.id }), run("tab.select", { id: link.tab.id })) : exec("open", [i.url]);
+      const go = (link) => { run("space.select", { id: link.space.id }); run("tab.select", { id: link.tab.id }); };
+      const open = () => links.length ? go(links[0]) : exec("open", [i.url]);
       return v_flex().id(`li-${i.identifier}`).w_full().px(14).py(8).gap(5).hover((s) => s.bg(t.hover)).on_click(() => open())
         .child(h_flex().gap(8).items_center()
           .child(div().flex_none().text_size(11).text_color(t.dim).child(i.identifier))
           .child(div().flex_1().min_w(0).truncate().font_medium().child(i.title))
           .when(Boolean(pri), (el) => el.child(div().flex_none().text_size(11).text_color(t[pri[1]]).child(pri[0])))
           .when(Boolean(when), (el) => el.child(div().flex_none().text_size(11).text_color(t[when.tone]).child(when.label)))
-          .when(!link, (el) => el.child(button(`start-${i.identifier}`, "Start", true,
+          .when(!links.length, (el) => el.child(button(`start-${i.identifier}`, "Start", true,
             () => openOverlay({ mod: "cc-start", kind: "dialog", width: 640, props: { issue: i } }))))
-          .when(Boolean(link), (el) => el.child(button(`open-${i.identifier}`, "Linear", false, () => exec("open", [i.url])))))
-        .when(Boolean(link), (el) => el.child(h_flex().gap(8).items_center().text_size(11.5).text_color(t.muted)
-          .child(dot(link.tab.status))
-          .child(div().flex_1().min_w(0).truncate().child(`${link.space.name} › ${link.tab.name}${link.tab.status ? ` · ${link.tab.status === "blocked" ? "needs you" : link.tab.status}` : ""}`))
-          .when(Boolean(pr), (el) => el.child(div().flex_none().text_color(pr.ci === "fail" ? t.blocked : pr.ci === "pass" ? t.done : t.muted)
-            .child(`#${pr.number} ${pr.ci === "fail" ? "✗" : pr.ci === "pass" ? "✓" : "⋯"}`)))));
+          .when(links.length > 0, (el) => el.child(button(`open-${i.identifier}`, "Linear", false, () => exec("open", [i.url])))))
+        .children(links.map((link) => {
+          const pr = prs.find((p) => p.branch === link.branch);
+          return h_flex().id(`lk-${i.identifier}-${link.tab.id}`).gap(8).items_center().text_size(11.5).text_color(t.muted).cursor_pointer()
+            .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); go(link); })
+            .child(dot(link.tab.status))
+            .child(div().flex_1().min_w(0).truncate().child(`${link.space.name} › ${link.tab.name}${link.tab.status ? ` · ${link.tab.status === "blocked" ? "needs you" : link.tab.status}` : ""}`))
+            .when(Boolean(pr), (el) => el.child(div().flex_none().text_color(pr.ci === "fail" ? t.blocked : pr.ci === "pass" ? t.done : t.muted)
+              .child(`#${pr.number} ${pr.ci === "fail" ? "✗" : pr.ci === "pass" ? "✓" : "⋯"}`)));
+        }));
     };
 
     const section = (g) => {

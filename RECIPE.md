@@ -47,7 +47,11 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
   plan mode or a free agent in this space, optionally search Slack first, editable message; it never posts),
   **Done** (counts toward the standup), **Skip** (doesn't); FYIs: **Seen**; closed ones: **Undo**.
 - Board: clicking a card selects its tab and opens Tasks beside the Board; **Open** goes to the terminal; clicking
-  any tab returns to Terminals. Cards for one issue or PR on several tabs merge (the agent's tab wins).
+  any tab returns to Terminals. Cards for one issue or PR on several tabs merge (the agent's tab wins), except two
+  agents on the issue: each agent is a card of its own.
+- Linear and Jira panels: an issue lists every tab working on it, one line each (space › tab, its agent's status and
+  its branch's PR checks), since an issue can have two agents, in different worktrees or with a sub-agent in a tab of
+  its own. Clicking a line goes to that tab; clicking the row goes to the first.
 - Linear and Jira **Start**: worktree on the issue's branch name at `<worktrees.directory>/<repo>/<branch>` as Herdr's New worktree does
   (default `~/.herdr/worktrees`; a branch that already has a checkout opens that one), set up with `git-wta --setup`
   when it is on the PATH (Start without setup if that fails), in a new space, or a

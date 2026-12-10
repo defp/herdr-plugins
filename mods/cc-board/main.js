@@ -84,8 +84,12 @@ export default class Board extends View {
         if (!column) continue;
         const card = { key: `t-${tab.id}`, column, space, tab, agent, issue, pr, cwd, status,
           title: issue?.title ?? (/^\d+$/.test(tab.name) ? agent?.title || tab.name : tab.name), time: tab.changed_at };
-        // Several tabs on one issue or PR (an agent and a dev server, say) are one card: the agent's tab wins.
-        const same = card.issue || card.pr ? out.findIndex((c) => (card.issue && c.issue && issueKey(c.issue) === issueKey(card.issue)) || (card.pr && c.pr?.url === card.pr.url)) : -1;
+        // Several tabs on one issue or PR (an agent and a dev server, say) are one card: the agent's tab wins. Two
+        // agents are two cards, though: each is its own piece of work.
+        const same = card.issue || card.pr
+          ? out.findIndex((c) => ((card.issue && c.issue && issueKey(c.issue) === issueKey(card.issue)) || (card.pr && c.pr?.url === card.pr.url))
+              && (!card.agent || !c.agent || c.agent.address === card.agent.address))
+          : -1;
         if (same < 0) out.push(card);
         else if (agent && !out[same].agent) out[same] = card;
       }
