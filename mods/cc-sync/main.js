@@ -77,7 +77,7 @@ export default class Sync extends View {
     const { settings, error } = await loadSettings(this.settingsPath);
     if (settings) this.settings = settings;
     const s = this.settings;
-    const next = { file: this.settingsPath, error, demo: Boolean(s.demo), notes: s.notes, worktree: s.worktree, ignore: s.ignore,
+    const next = { file: this.settingsPath, error, demo: Boolean(s.demo), notes: s.notes, worktree: s.worktree, ignore: s.ignore, models: s.models,
       ...Object.fromEntries(Object.entries(SOURCES).map(([name, src]) => [name, { enabled: s[name].enabled !== false, ready: Boolean(src.ready(s)), everyMin: s[name].everyMin }])) };
     if (!same(next, shared("cc.settings"))) setShared("cc.settings", next);
   }

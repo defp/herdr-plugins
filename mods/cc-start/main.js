@@ -7,8 +7,8 @@ import { spaces, panes, props, theme, knownAgents, closeOverlay, shared, setShar
 
 const SHELL = { key: "shell", name: "Shell", run: null };
 const MODES = [{ id: "plan", label: "Plan mode" }, { id: "auto", label: "Auto mode" }, { id: "manual", label: "Ask first" }];
-// Claude Code's aliases for its latest models; any agent takes a model typed in full.
-const CLAUDE_MODELS = ["fable", "opus", "sonnet", "haiku"];
+// The models to offer when settings name none: Claude Code's aliases for its latest ones.
+const MODELS = { claude: ["fable", "opus", "sonnet", "haiku"] };
 const SOURCE = { linear: "Linear", jira: "Jira", github: "GitHub", review: "GitHub" };
 
 const tilde = (p) => p.replace(home(), "~");
@@ -89,11 +89,10 @@ export default class Start extends View {
     if (jobs.some((j) => `${j.item.provider}:${j.item.identifier}` === key))
       return notify({ title: `${label(item)} is already on its way`, level: "info", timeout: 4000 });
     const agent = this.agents.find((a) => a.key === this.agent), model = (this.models[this.agent] ?? "").trim();
-    const argv = agent?.run && [...agent.run, ...(agent.key === "claude" ? ["--permission-mode", this.mode] : []), ...(model ? ["--model", model] : [])];
     localStorage.setItem("last", JSON.stringify({ agent: this.agent, mode: this.mode }));
     localStorage.setItem("models", JSON.stringify(this.models));
     setShared("cc.start.jobs", [...jobs, { id: `${Date.now()}-${key}`, at: Date.now(), item, where: this.where, repoRoot: repo.root, space: repo.space ?? null,
-      branch: branchOf(item), name: `${label(item)} ${shortTitle(item.title)}`, argv: argv || null, extra: this.extra.value().trim(), move: this.move }]);
+      branch: branchOf(item), name: `${label(item)} ${shortTitle(item.title)}`, agent: agent?.run ? { key: agent.key, run: agent.run } : null, mode: this.mode, model, extra: this.extra.value().trim(), move: this.move }]);
     notify({ title: `Starting ${label(item)}`, body: this.where === "worktree" ? `A worktree of ${repo.name} on ${branchOf(item)}` : `A tab in ${repo.name}`, level: "info", timeout: 5000 });
   }
 
@@ -106,6 +105,10 @@ export default class Start extends View {
     const repo = repos.find((r) => r.root === this.repo) ?? suggested ?? repos[0] ?? null;
     const shown = repos.filter((r) => !this.query || r.name.toLowerCase().includes(this.query) || r.root.toLowerCase().includes(this.query));
     const model = this.models[this.agent] ?? "";
+    // Settings' `models` lists the ones you use, per agent, by its key ("claude") or its name here ("Claude Code").
+    const agent = this.agents.find((a) => a.key === this.agent), listed = shared("cc.settings")?.models ?? MODELS;
+    const names = [this.agent, agent?.name ?? ""].map((n) => n.toLowerCase());
+    const offered = [...new Set(Object.entries(listed).filter(([name, list]) => names.includes(name.toLowerCase()) && Array.isArray(list)).flatMap(([, list]) => list.map(String)))];
     const setup = (shared("cc.settings")?.worktree?.setup ?? "").trim();
 
     const heading = (text) => div().pt(14).pb(6).text_size(11).font_medium().text_color(t.dim).child(text);
@@ -147,12 +150,16 @@ export default class Start extends View {
       .child(heading("AGENT"))
       .child(seg("agent", this.agents.map((a) => ({ id: a.key, label: a.name })), this.agent, (v) => this.pick(v)))
       .when(this.agent === "claude", (el) => el.child(div().pt(8)).child(seg("mode", MODES, this.mode, (v) => { this.mode = v; })))
-      .when(this.agent !== "shell", (el) => el.child(h_flex().pt(8).gap(6).items_center()
-        .child(div().flex_none().text_size(12).text_color(t.muted).child("Model"))
-        .child(Input.new(this.model).flex_1().h(30).px(9).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5))
-        .children((this.agent === "claude" ? CLAUDE_MODELS : []).map((m) => div().id(`model-${m}`).flex_none().px(8).py(4).rounded(6).border_1().text_size(12).cursor_pointer()
-          .border_color(model === m ? t.accent : t.border).text_color(model === m ? t.accent : t.muted).hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { this.models[this.agent] = model === m ? "" : m; this.model.set_value(this.models[this.agent]); cx.notify(); }).child(m)))))
+      .when(this.agent !== "shell", (el) => el
+        .child(h_flex().pt(8).gap(6).items_center()
+          .child(div().flex_none().text_size(12).text_color(t.muted).child("Model"))
+          .child(Input.new(this.model).flex_1().h(30).px(9).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5)))
+        .when(this.agent === "opencode" && Boolean(model), (el) => el.child(div().pt(6).text_size(11.5).text_color(t.dim)
+          .child("OpenCode takes a model only in its minimal interface, so this starts `opencode mini`.")))
+        .when(offered.length > 0, (el) => el.child(h_flex().pt(6).gap(6).flex_wrap()
+          .children(offered.map((m, n) => div().id(`model-${n}`).flex_none().px(8).py(4).rounded(6).border_1().text_size(12).cursor_pointer()
+            .border_color(model === m ? t.accent : t.border).text_color(model === m ? t.accent : t.muted).hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => { this.models[this.agent] = model === m ? "" : m; this.model.set_value(this.models[this.agent]); cx.notify(); }).child(m))))))
       .child(heading(this.agent === "shell" ? "PROMPT, COPIED WHEN THE SHELL OPENS: THE WHOLE ISSUE, THEN" : "FIRST MESSAGE: THE WHOLE ISSUE, THEN"))
       .child(div().h(76).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background).child(Textarea.new(this.extra).size_full().text_size(12.5)))
       .when(item.provider === "linear" || item.provider === "jira", (el) => el.child(h_flex().id("move").pt(14).gap(8).items_center().cursor_pointer()

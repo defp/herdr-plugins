@@ -73,6 +73,14 @@ async function firstMessage(item, settings) {
     tail].filter(Boolean).join("\n\n");
 }
 
+// An agent's command with its model and first message. Most take `--model <model>` and the message as an argument;
+// Claude Code also its permission mode. OpenCode (2.4) takes the message as --prompt, and a model only in its
+// minimal interface, `opencode mini`.
+function agentArgv({ key, run }, { mode, model, message }) {
+  if (key === "opencode") return [...run, ...(model ? ["mini", "--model", model] : []), "--prompt", message];
+  return [...run, ...(key === "claude" && mode ? ["--permission-mode", mode] : []), ...(model ? ["--model", model] : []), message];
+}
+
 // One job at a time: the person sees the space when it opens, not before.
 export class StartJobs {
   constructor() { this.running = false; }
@@ -121,8 +129,10 @@ export class StartJobs {
     }
     const message = [await firstMessage(item, settings), job.extra].filter(Boolean).join("\n\n");
     let argv, copied = "";
-    if (job.argv) argv = setup ? setupArgv(repo.main, setup, [...job.argv, message]) : [...job.argv, message];
-    else {
+    if (job.agent) {
+      const agent = agentArgv(job.agent, { mode: job.mode, model: job.model, message });
+      argv = setup ? setupArgv(repo.main, setup, agent) : agent;
+    } else {
       // A shell gets no first message: the prompt goes to the clipboard.
       copied = await copyText(message);
       if (setup) argv = setupArgv(repo.main, setup);
@@ -138,7 +148,7 @@ export class StartJobs {
       await cx.sleep(50);
       made = spaces().find((s) => !before.has(s.id) && s.folder === folder);
     }
-    notify({ title: `${item.identifier} is ready`, body: `${tilde(folder)}${job.argv ? "" : copied ? `; ${copied}` : ", the prompt is on the clipboard"}`,
+    notify({ title: `${item.identifier} is ready`, body: `${tilde(folder)}${job.agent ? "" : copied ? `; ${copied}` : ", the prompt is on the clipboard"}`,
       level: "success", timeout: 10_000, action: made ? { name: "space.select", args: { id: made.id } } : undefined });
     return "";
   }
