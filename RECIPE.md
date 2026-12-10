@@ -48,7 +48,9 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
   **Done** (counts toward the standup), **Skip** (doesn't); FYIs: **Seen**; closed ones: **Undo**.
 - Board: clicking a card selects its tab and opens Tasks beside the Board; **Open** goes to the terminal; clicking
   any tab returns to Terminals. Cards for one issue or PR on several tabs merge (the agent's tab wins).
-- Linear and Jira **Start**: worktree on the issue's branch name, next to the repo as `<repo>-<issue id>` (a new space), or a
+- Linear and Jira **Start**: worktree on the issue's branch name at `<worktrees.directory>/<repo>/<branch>` as Herdr's New worktree does
+  (default `~/.herdr/worktrees`; a branch that already has a checkout opens that one), set up with `git-wta --setup`
+  when it is on the PATH (Start without setup if that fails), in a new space, or a
   tab, Claude (plan, auto or ask-first) or Codex or a shell, the whole issue as the first message, repos listed
   from settings' folders with one suggested, and optionally Move to In Progress. The dialog reads the issue's full
   description and comments from the Linear GraphQL or Jira REST API as it opens (the list holds only the start of

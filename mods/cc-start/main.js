@@ -3,7 +3,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, Scrollbar } from "gpui-base";
-import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shared, setShared, pickFolder, home } from "herdr";
+import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shared, setShared, pickFolder, home, appHome, readTextFile } from "herdr";
+import * as fs from "fs/promises";
 import { fetchIssue, providerName } from "./api.js";
 
 // Folders scanned for git repos, three levels deep: settings' repoRoots, or when unset the parent folders of
@@ -28,7 +29,7 @@ const MODES = [
   { id: "manual", label: "Ask first" },
 ];
 
-// A repo's main checkout: a new worktree goes beside it, also when started from another worktree.
+// A repo's main checkout, which names its worktrees' folder, also when started from another worktree.
 async function mainOf(root) {
   const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root }).catch(() => null);
   const dir = r?.code === 0 ? r.stdout.trim() : "";
@@ -36,6 +37,27 @@ async function mainOf(root) {
 }
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+
+// Where Herdr's own New worktree puts checkouts: <worktrees.directory>/<repo>/<branch>, the directory from
+// settings.json (default ~/.herdr/worktrees) and slashes in the branch as dashes, as the shipped worktree mod does.
+async function worktreesRoot() {
+  let directory = "~/.herdr/worktrees";
+  try { directory = JSON.parse((await readTextFile(`${appHome()}/settings.json`)) ?? "{}")?.worktrees?.directory || directory; } catch {}
+  return untilde(directory).replace(/\/+$/, "");
+}
+const folderOf = (branch) => branch.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || "branch";
+const repoName = (main) => { const parts = main.split("/"); return parts.at(-1) === ".bare" ? parts.at(-2) : parts.at(-1); };
+
+// What explains a failed setup: from the first error line (pnpm's ERR_PNPM_…, git's fatal:, …) on, else the last lines,
+// and always git-wta's closing "Command failed …". Node's TLS warning is noise.
+function failure(out) {
+  const lines = out.split(/\r?\n/).map((l) => l.trimEnd())
+    .filter((l) => l.trim() && !/^\(node:\d+\) Warning|^\(Use `node --trace-warnings/.test(l));
+  const at = lines.findIndex((l) => /ERR_|ERR!|\berror\b|fatal:/i.test(l));
+  const shown = at >= 0 ? lines.slice(at, at + 7) : lines.slice(-8);
+  if (lines.length && !shown.includes(lines.at(-1))) shown.push(lines.at(-1));
+  return shown.join("\n");
+}
 const shortTitle = (s) => s.split(/\s+/).reduce((acc, w) => (acc.length + w.length < 26 ? `${acc} ${w}`.trim() : acc), "");
 
 // full: what fetchIssue read, or null when it failed and only the list's start of the description is known.
@@ -73,6 +95,12 @@ export default class Start extends View {
     this.rootsInput = InputState.new({ value: repoRoots().map(tilde).join(", ") });
     this.rootsInput.on("submit", (_e, cx) => this.saveRoots(cx));
     this.handle = cx.focus_handle();
+    cx.spawn(async (cx) => {
+      this.wtRoot = await worktreesRoot();
+      const r = await exec("sh", ["-c", "command -v git-wta"]).catch(() => null);
+      this.wta = r?.code === 0 ? r.stdout.trim() : null;
+      cx.notify();
+    });
     cx.spawn(async (cx) => {
       const found = await knownAgents().catch(() => []);
       const list = found.filter((a) => a.installed && (a.key === "claude" || a.key === "codex"));
@@ -154,22 +182,52 @@ export default class Start extends View {
     });
   }
 
-  // Beside the repo's main checkout, as <repo>-<issue id>.
-  worktreePath() {
-    return `${this.repo.main}-${props().issue.identifier.toLowerCase()}`;
+  branch() {
+    const i = props().issue;
+    return i.branchName || `${i.identifier.toLowerCase()}-${slug(i.title)}`;
   }
 
-  // A branch that exists is checked out; a new one starts from the picked checkout's HEAD. Returns an error or "".
-  async addWorktree(branch, path) {
+  worktreePath() {
+    return `${this.wtRoot}/${repoName(this.repo.main)}/${folderOf(this.branch())}`;
+  }
+
+  // The branch's checkout: the one it already has anywhere, else a new one at worktreePath(). A new branch starts from
+  // the picked checkout's HEAD. Returns { path, created } or { error }.
+  async checkout(branch) {
     const git = (args) => exec("git", args, { cwd: this.repo.root, timeout: 600_000 });
     try {
+      // A checkout whose folder was deleted still holds its branch until pruned.
+      await git(["worktree", "prune"]);
+      const list = await git(["worktree", "list", "--porcelain"]);
+      const held = list.stdout.split(/\n\n+/).map((b) => b.split("\n")).find((lines) => lines.includes(`branch refs/heads/${branch}`));
+      if (held) return { path: held[0].slice("worktree ".length), created: false };
+      const path = this.worktreePath();
       const exists = (await git(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])).code === 0;
       const r = await git(exists ? ["worktree", "add", path, branch] : ["worktree", "add", "-b", branch, path, "HEAD"]);
-      return r.code === 0 ? "" : (r.stderr || r.stdout || "").trim() || "git worktree add failed.";
-    } catch (error) { return String(error); }
+      return r.code === 0 ? { path, created: true } : { error: (r.stderr || r.stdout || "").trim() || "git worktree add failed." };
+    } catch (error) { return { error: String(error) }; }
   }
 
-  start(cx) {
+  // git-wta --setup copies .worktreeinclude files and runs .agents/worktrees.json's setup commands. It finds the
+  // main checkout from its working folder, so it runs inside the new one. Not --quiet: that drops the failing
+  // command's stdout, where pnpm writes its errors. Returns an error (the full output in data/cc-start) or "".
+  async setup(path) {
+    let r;
+    try { r = await exec(this.wta, ["--setup", path], { cwd: path, timeout: 600_000 }); }
+    catch (error) { return `git-wta --setup failed: ${String(error?.message ?? error)}`; }
+    if (r.code === 0) return "";
+    const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+    const log = `${appHome()}/data/cc-start/setup.log`;
+    let saved = false;
+    try {
+      await fs.mkdir(`${appHome()}/data/cc-start`, { recursive: true });
+      await fs.writeFile(log, `$ git-wta --setup ${path}\n\n${out}`);
+      saved = true;
+    } catch {}
+    return `git-wta --setup failed:\n${failure(out) || `exit code ${r.code}`}${saved ? `\nFull output: ${tilde(log)}` : ""}`;
+  }
+
+  start(cx, skipSetup = false) {
     if (this.busy || (this.loading && this.agent !== "shell")) return;
     const i = props().issue;
     const msg = this.message.value().trim();
@@ -178,16 +236,29 @@ export default class Start extends View {
     const argv = !agent?.run ? null : agent.key === "claude" ? [...agent.run, "--permission-mode", this.mode] : [...agent.run];
     const move = () => { if (this.move) setShared(i.provider === "jira" ? "cc.jira.move" : "cc.linear.move", { identifier: i.identifier, provider: i.provider ?? "linear", at: Date.now() }); };
     if (this.where === "worktree") {
-      const path = this.worktreePath();
-      this.busy = true;
+      this.busy = "Creating the worktree…";
       this.error = "";
+      this.setupFailed = false;
       cx.notify();
       cx.spawn(async (cx) => {
-        this.error = await this.addWorktree(i.branchName || `${i.identifier.toLowerCase()}-${slug(i.title)}`, path);
+        const co = await this.checkout(this.branch());
+        if (co.error) { this.error = co.error; this.busy = false; return cx.notify(); }
+        // A checkout made here keeps a marker in its git folder until it is set up or Started without setup, so a later
+        // Start (from any dialog) sets up one whose setup failed or was cut short; one found without it is ready.
+        const gitDir = (await exec("git", ["rev-parse", "--absolute-git-dir"], { cwd: co.path }).catch(() => null))?.stdout.trim();
+        const pending = gitDir ? `${gitDir}/cc-start-setup-pending` : null;
+        if (co.created && pending) await exec("touch", [pending]).catch(() => null);
+        const needed = co.created || (pending && (await exec("test", ["-e", pending]).catch(() => null))?.code === 0);
+        if (this.wta && needed && !skipSetup) {
+          this.busy = "Setting up the worktree…";
+          cx.notify();
+          this.error = await this.setup(co.path);
+          if (this.error) { this.setupFailed = true; this.busy = false; return cx.notify(); }
+        }
+        if (pending) await exec("rm", ["-f", pending]).catch(() => null);
         this.busy = false;
-        if (this.error) return cx.notify();
         // The first message goes on the agent's command line.
-        run("space.new", { folder: path, tab: name, argv: argv ? [...argv, ...(msg ? [msg] : [])] : undefined });
+        run("space.new", { folder: co.path, tab: name, argv: argv ? [...argv, ...(msg ? [msg] : [])] : undefined });
         move();
         closeOverlay(props().overlay);
       });
@@ -219,8 +290,8 @@ export default class Start extends View {
       .child(div().size(14).rounded(3).border_1().border_color(on ? t.accent : t.input).bg(on ? t.accent : t.background)
         .text_size(10).text_color(t.accent_foreground).text_center().child(on ? "✓" : ""))
       .child(div().text_size(12.5).child(text));
-    const branch = i.branchName || `${i.identifier.toLowerCase()}-${slug(i.title)}`;
-    const ready = Boolean(this.repo);
+    const branch = this.branch();
+    const ready = Boolean(this.repo) && (this.where !== "worktree" || Boolean(this.wtRoot));
     const waiting = Boolean(this.loading) && this.agent !== "shell";
 
     return v_flex().id("cc-start").track_focus(this.handle)
@@ -259,7 +330,8 @@ export default class Start extends View {
           .child(div().id("roots-save").flex_none().cursor_pointer().text_color(t.foreground).on_click((_e, cx) => this.saveRoots(cx)).child("Save"))))
       .when(Boolean(this.pickError), (el) => el.child(div().pt(6).text_size(11.5).text_color(t.blocked).child(this.pickError)))
       .child(div().pt(6).text_size(11.5).text_color(t.dim).child(!ready ? "Pick a repo"
-        : this.where === "worktree" ? `Branch ${branch}, in a new space at ${tilde(this.worktreePath())}` : `In ${this.repo.name}, on the branch it has checked out`))
+        : this.where === "worktree" ? `Branch ${branch}, in a new space at ${this.wtRoot ? tilde(this.worktreePath()) : "…"}${this.wta ? ", set up with git-wta --setup" : ""}`
+        : `In ${this.repo.name}, on the branch it has checked out`))
       .child(label("AGENT"))
       .child(seg("agent", this.agents.map((a) => ({ id: a.key, label: a.name })), this.agent, (v) => { this.agent = v; }))
       .when(this.agent === "claude", (el) => el.child(label("START IN")).child(seg("mode", MODES, this.mode, (v) => { this.mode = v; })))
@@ -274,9 +346,12 @@ export default class Start extends View {
           .child(div().flex_1().min_w(0).text_color(t.blocked).child(`Couldn't load the full issue from ${providerName(i)}: ${this.loadError}. Starting now sends only the start of its description, marked as incomplete.`))
           .child(div().id("issue-retry").flex_none().cursor_pointer().text_color(t.foreground).on_click((_e, cx) => { this.load(cx); cx.notify(); }).child("Retry")))))
       .when(i.stateType !== "started", (el) => el.child(div().pt(14).child(check("move", this.move, `Move ${i.identifier} to In Progress`, () => { this.move = !this.move; }))))
-      .when(Boolean(this.error), (el) => el.child(div().pt(10).text_size(11.5).text_color(t.blocked).child(this.error)))
+      .when(Boolean(this.error), (el) => el.child(h_flex().pt(10).gap(8).items_start().text_size(11.5)
+        .child(div().flex_1().min_w(0).text_color(t.blocked).child(this.error))
+        .when(Boolean(this.setupFailed), (el) => el.child(div().id("cs-skip-setup").flex_none().cursor_pointer().text_color(t.foreground)
+          .hover((s) => s.opacity(0.8)).on_click((_e, cx) => this.start(cx, true)).child("Start without setup")))))
       .child(h_flex().pt(18).gap(8).items_center()
-        .child(div().flex_1().text_size(11.5).text_color(t.dim).child(`Opens a tab named “${i.identifier} ${shortTitle(i.title)}”`))
+        .child(div().flex_1().text_size(11.5).text_color(t.dim).child(this.busy || `Opens a tab named “${i.identifier} ${shortTitle(i.title)}”`))
         .child(button("cs-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
         .child(button("cs-start", this.busy ? "Starting…" : "Start", true, (cx) => this.start(cx), ready && !waiting && !this.busy)));
   }
