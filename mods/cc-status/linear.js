@@ -3,7 +3,7 @@
 
 const ENDPOINT = "https://api.linear.app/graphql";
 const OPEN = new Set(["triage", "backlog", "unstarted", "started"]);
-const FIELDS = "identifier title url description priority branchName state { name type } project { name } cycle { name }";
+const FIELDS = "identifier title url description priority branchName dueDate state { name type } project { name } cycle { name }";
 
 async function gql(key, query, variables = {}) {
   if (!key) throw Object.assign(new Error("No Linear API key"), { notConfigured: true });
@@ -30,6 +30,7 @@ function shape(n) {
     priority: n.priority ?? 0,
     url: n.url,
     branchName: n.branchName ?? "",
+    dueDate: n.dueDate ?? "",
     description: (n.description ?? "").slice(0, 600),
     cycle: n.cycle?.name ?? "",
     project: n.project?.name ?? "",

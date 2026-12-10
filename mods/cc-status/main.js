@@ -164,13 +164,22 @@ export default class CcStatus extends View {
   }
 
   // Demo mode (settings "demo": true, used by scripts/preview.mjs): no fetching and no Claude runs; the shared
-  // state comes from command-center-demo.json beside the settings, with times given as seconds ago.
+  // state comes from command-center-demo.json beside the settings, with times given as seconds ago and due dates
+  // as days from today.
   async loadDemo() {
     let demo = {};
     try { demo = JSON.parse(await fs.readFile(`${appHome()}/command-center-demo.json`, "utf8")); } catch { return; }
     const now = Date.now();
+    const day = (n) => {
+      const d = new Date();
+      d.setDate(d.getDate() + n);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
     const ago = (v) => (Array.isArray(v) ? v.map(ago) : v && typeof v === "object"
-      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /^(at|lastAt|tickedAt|resetsAt|updatedAt)$/.test(k) && typeof x === "number" ? now - x * 1000 : ago(x)]))
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k,
+        /^(at|lastAt|tickedAt|resetsAt|updatedAt)$/.test(k) && typeof x === "number" ? now - x * 1000
+          : k === "dueDate" && typeof x === "number" ? day(x)
+          : ago(x)]))
       : v);
     for (const [key, value] of Object.entries(ago(demo.shared ?? {}))) setShared(key, value);
     if (demo.standup) { this.su = ago(demo.standup); this.publishStandup({ running: false, asking: false }); }

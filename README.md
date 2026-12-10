@@ -70,10 +70,10 @@ Jira's **Sprint JQL** defaults to `assignee = currentUser() AND sprint in openSp
 | Mod | Where | What it does |
 |---|---|---|
 | `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and Inbox · Linear · Jira · Tasks · Files · Changes buttons (⌘⌥I, ⌘⌥L, ⌘⌥J, ⌘⌥T), the Inbox count and each tab's Linear or Jira issue |
-| `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear or Jira issue and PR joined by branch) in Needs you, In progress, In review and Todo; filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear/Jira |
+| `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear or Jira issue and PR joined by branch) in Needs you, In progress, In review and Todo, with the issue's due date (Overdue, today, tomorrow, then the day); filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear/Jira |
 | `cc-inbox` | side panel | Blocked agents with their prompt, finished agents, Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
-| `cc-linear` | side panel | Your open Linear issues by state, each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
-| `cc-jira` | side panel | Your active sprint's Jira issues by status (Done folded), each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
+| `cc-linear` | side panel | Your open Linear issues by state, each linked to the space and tab on its branch, with priority, due date, agent status and PR checks; Start on unlinked ones |
+| `cc-jira` | side panel | Your active sprint's Jira issues by status (Done folded), each linked to the space and tab on its branch, with priority, due date, agent status and PR checks; Start on unlinked ones |
 | `cc-start` | dialog | Start from issue: a new worktree on the issue's branch name where Herdr puts its own (`~/.herdr/worktrees/<repo>/<branch>`, or settings.json's `worktrees.directory`), set up with `git-wta --setup` when that is installed (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (or, for a shell, on the clipboard) (description and comments, read from the Linear or Jira API as the dialog opens), and optionally move the issue to In Progress |
 | `cc-tasks` | side panel | For each tab of the shown space: your notes, and a summary of its agent's work (goal, plan, decisions, assumptions, what's not done) that Summarize writes from the agent's transcript, plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
@@ -88,7 +88,8 @@ Linear is read from `https://api.linear.app/graphql` with your personal API key 
 when you click refresh. Moving an issue to In Progress is one `issueUpdate` mutation, only when you tick it in Start
 from issue. Jira is read from the Jira Cloud REST API (`/rest/api/3/search/jql`) with your site, email and API
 token, for the active sprint; Start's Move to In Progress follows the issue's workflow transition to the first
-started status. Neither call costs anything, and neither goes through Claude.
+started status. Issues bring their due date (Linear's `dueDate`, Jira's `duedate`), shown beside the priority in both
+panels and on the Board card. Neither call costs anything, and neither goes through Claude.
 
 Jira's panel groups the sprint by status (completed statuses folded), and the Board
 takes the sprint's issues for its Todo, In progress and In review columns, linked to tabs by the issue key in the

@@ -19,6 +19,26 @@ function since(ms) {
   return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 const issueKey = (i) => `${i.provider ?? "linear"}-${i.identifier}`;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// A due date is a plain day (YYYY-MM-DD), read against today's local day: "Due today", "Overdue 2d". Finished
+// work has no due date to chase.
+function due(issue) {
+  if (!issue?.dueDate || issue.stateType === "completed" || issue.stateType === "canceled") return null;
+  const [y, m, d] = String(issue.dueDate).slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((new Date(y, m - 1, d) - today) / 86_400_000);
+  return {
+    days,
+    label: days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : days < 0 ? `Overdue ${-days}d`
+      : `Due ${MONTHS[m - 1]} ${d}${y === today.getFullYear() ? "" : ` ${y}`}`,
+    tone: days < 0 ? "blocked" : days <= 1 ? "working" : "dim",
+  };
+}
+
 const issueFor = (branch, issues) => {
   const b = (branch ?? "").toLowerCase();
   return b ? issues.find((i) => b === (i.branchName ?? "").toLowerCase() || b.includes(i.identifier.toLowerCase())) ?? null : null;
@@ -125,6 +145,7 @@ export default class Board extends View {
 
     const card = (c) => {
       const selected = c.tab && c.tab.id === active;
+      const when = due(c.issue);
       const actions = [];
       if (c.tab) actions.push(button(`open-${c.key}`, "Open", false, () => this.openTerminal(c)));
       if (c.pr?.ci === "fail") actions.push(button(`fix-${c.key}`, "Fix CI", true, () => this.fixCi(c)));
@@ -141,7 +162,8 @@ export default class Board extends View {
         .child(div().text_size(13).font_medium().line_height(1.35).child(c.title))
         .child(h_flex().gap(6).items_center().text_size(11.5).text_color(t.muted)
           .child(dot(c.agent?.status ?? (c.pr?.ci === "fail" ? "blocked" : null)))
-          .child(div().flex_1().min_w(0).truncate().child(c.status)))
+          .child(div().flex_1().min_w(0).truncate().child(c.status))
+          .when(Boolean(when), (el) => el.child(div().flex_none().text_size(11).text_color(t[when.tone]).child(when.label))))
         .when(actions.length > 0, (el) => el.child(h_flex().gap(5).flex_wrap().children(actions)));
     };
 

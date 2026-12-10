@@ -13,6 +13,25 @@ function ago(ms) {
   return m < 1 ? "just now" : m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// A due date is a plain day (YYYY-MM-DD), read against today's local day: "Due today", "Overdue 2d". Finished
+// work has no due date to chase.
+function due(issue) {
+  if (!issue?.dueDate || issue.stateType === "completed" || issue.stateType === "canceled") return null;
+  const [y, m, d] = String(issue.dueDate).slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((new Date(y, m - 1, d) - today) / 86_400_000);
+  return {
+    days,
+    label: days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : days < 0 ? `Overdue ${-days}d`
+      : `Due ${MONTHS[m - 1]} ${d}${y === today.getFullYear() ? "" : ` ${y}`}`,
+    tone: days < 0 ? "blocked" : days <= 1 ? "working" : "dim",
+  };
+}
+
 // Any branch that carries the issue key (proj-412-…).
 export function linkOf(issue, allPanes, allSpaces) {
   const id = issue.identifier.toLowerCase();
@@ -85,12 +104,14 @@ export default class Jira extends View {
       const link = linkOf(i, allPanes, allSpaces);
       const pr = link && prs.find((p) => p.branch === link.branch);
       const pri = PRIORITY[i.priority];
+      const when = due(i);
       const open = () => link ? (run("space.select", { id: link.space.id }), run("tab.select", { id: link.tab.id })) : exec("open", [i.url]);
       return v_flex().id(`ji-${i.identifier}`).w_full().px(14).py(8).gap(5).hover((s) => s.bg(t.hover)).on_click(() => open())
         .child(h_flex().gap(8).items_center()
           .child(div().flex_none().text_size(11).text_color(t.dim).child(i.identifier))
           .child(div().flex_1().min_w(0).truncate().font_medium().child(i.title))
           .when(Boolean(pri), (el) => el.child(div().flex_none().text_size(11).text_color(t[pri[1]]).child(pri[0])))
+          .when(Boolean(when), (el) => el.child(div().flex_none().text_size(11).text_color(t[when.tone]).child(when.label)))
           .when(!link && i.stateType !== "completed", (el) => el.child(button(`start-${i.identifier}`, "Start", true,
             () => openOverlay({ mod: "cc-start", kind: "dialog", width: 640, props: { issue: i } }))))
           .when(Boolean(link), (el) => el.child(button(`open-${i.identifier}`, "Jira", false, () => exec("open", [i.url])))))

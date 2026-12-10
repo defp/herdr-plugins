@@ -5,7 +5,7 @@ import { JIRA_JQL } from "./settings.js";
 
 const CATEGORY = { new: "unstarted", indeterminate: "started", done: "completed" };
 const PRIORITY = { highest: 1, urgent: 1, blocker: 1, critical: 1, high: 2, major: 2, medium: 3, low: 4, lowest: 4, minor: 4, trivial: 4 };
-const FIELDS = ["summary", "status", "priority", "project", "description", "labels"];
+const FIELDS = ["summary", "status", "priority", "project", "description", "labels", "duedate"];
 
 export function siteUrl(s) {
   let url = (s ?? "").trim().replace(/\/+$/, "");
@@ -92,6 +92,7 @@ function shape(cfg, issue) {
     priority: PRIORITY[String(f.priority?.name ?? "").toLowerCase()] ?? 0,
     url: `${base}/browse/${key}`,
     branchName: "",
+    dueDate: String(f.duedate ?? "").slice(0, 10),
     description: adfText(f.description).slice(0, 600),
     cycle: "",
     project: f.project?.name ?? "",
