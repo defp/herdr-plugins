@@ -78,8 +78,15 @@ function adfText(node) {
   }
 }
 
+// A request that never got an answer ("error sending request") is sent once more; an answer, even an error status, is
+// not. These come and go with the network.
+async function send(url, init) {
+  try { return await fetch(url, init); }
+  catch { return fetch(url, init); }
+}
+
 async function jiraJson(cfg, path) {
-  const res = await fetch(`${siteUrl(cfg.site)}${path}`, {
+  const res = await send(`${siteUrl(cfg.site)}${path}`, {
     headers: {
       Authorization: `Basic ${base64(`${cfg.email}:${cfg.apiToken}`)}`,
       Accept: "application/json",
@@ -95,16 +102,26 @@ async function jiraJson(cfg, path) {
   return body ?? {};
 }
 
+// The issue carries its comments when there are few; with more, they're read again oldest first from the comment
+// endpoint, up to 500. A failed page keeps the embedded ones and marks them partial rather than losing the description.
 async function jiraIssue(cfg, key) {
   const id = encodeURIComponent(key);
-  const data = await jiraJson(cfg, `/rest/api/3/issue/${id}?fields=description`);
-  const comments = [];
+  const data = await jiraJson(cfg, `/rest/api/3/issue/${id}?fields=description,comment`);
+  const embedded = data.fields?.comment ?? {};
+  let comments = embedded.comments ?? [];
+  const total = embedded.total ?? comments.length;
   let partial = false;
-  for (let start = 0; start < 5; start++) {
-    const page = await jiraJson(cfg, `/rest/api/3/issue/${id}/comment?maxResults=100&startAt=${start * 100}&orderBy=created`);
-    comments.push(...(page.comments ?? []));
-    if (comments.length >= (page.total ?? comments.length)) break;
-    if (start === 4) partial = true;
+  if (comments.length < total) {
+    const all = [];
+    try {
+      while (all.length < total && all.length < 500) {
+        const page = await jiraJson(cfg, `/rest/api/3/issue/${id}/comment?maxResults=100&startAt=${all.length}&orderBy=created`);
+        if (!page.comments?.length) break;
+        all.push(...page.comments);
+      }
+    } catch {}
+    if (all.length > comments.length) comments = all;
+    partial = comments.length < total;
   }
   return {
     description: adfText(data.fields?.description),

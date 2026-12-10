@@ -31,9 +31,17 @@ function base64(s) {
 
 const configured = (cfg) => Boolean(siteUrl(cfg?.site) && cfg?.email && cfg?.apiToken);
 
+// A read that never got an answer ("error sending request") is sent once more; an answer, even an error status, is
+// not, and neither is a write, which may have landed.
+async function send(url, init, retry) {
+  try { return await fetch(url, init); }
+  catch (error) { if (!retry) throw error; return fetch(url, init); }
+}
+
 async function call(cfg, path, init = {}) {
   if (!configured(cfg)) throw Object.assign(new Error("Jira isn't configured"), { notConfigured: true });
-  const res = await fetch(`${siteUrl(cfg.site)}${path}`, {
+  const read = !init.method || path.startsWith("/rest/api/3/search");
+  const res = await send(`${siteUrl(cfg.site)}${path}`, {
     ...init,
     headers: {
       Authorization: `Basic ${base64(`${cfg.email}:${cfg.apiToken}`)}`,
@@ -42,7 +50,7 @@ async function call(cfg, path, init = {}) {
       "User-Agent": "herdr-command-center",
       ...(init.headers ?? {}),
     },
-  });
+  }, read);
   let body = null;
   try { body = await res.json(); } catch {}
   if (!res.ok) {
