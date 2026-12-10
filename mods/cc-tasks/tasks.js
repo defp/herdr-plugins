@@ -140,16 +140,24 @@ export function buildTasks(data, live) {
   // A finished issue goes, and the agents on its branch with it; so does one you ignore.
   }).filter((task) => !finished(task.item) && !ignored(task.item)).sort(byRank);
 
-  // data.parents: { <child's key>: <parent's key> }. Two levels at most: a task that is someone's parent is nobody's
-  // child. A parent stands where the agents of the whole family put it (its own and its children's), with its own
+  // A task's parent is the one its tracker gives it (Linear's parent issue; Jira's parent, an Epic for a Story or a
+  // Story for a Sub-task), when that one is listed too; else the one chosen here, data.parents:
+  // { <child's key>: <parent's key> }. Two levels at most: a task that is someone's parent is nobody's child. A parent stands where the agents of the whole family put it (its own and its children's), with its own
   // Ready or Shipped; its children stand with it, right after it in the list, each still marked by its own agents.
   const byKey = new Map(all.map((task) => [task.key, task]));
-  const pairs = Object.entries(data.parents ?? {}).filter(([child, parent]) => child !== parent && byKey.has(child) && byKey.has(parent));
+  const chosen = { ...(data.parents ?? {}) }, tracked = new Set();
+  for (const task of all) {
+    const parent = task.item?.parent && byKey.get(`${task.item.provider}:${task.item.parent}`);
+    if (parent) { chosen[task.key] = parent.key; tracked.add(task.key); }
+  }
+  const pairs = Object.entries(chosen).filter(([child, parent]) => child !== parent && byKey.has(child) && byKey.has(parent));
   const parents = new Set(pairs.map(([, parent]) => parent));
   for (const [childKey, parentKey] of pairs) {
     if (parents.has(childKey)) continue;
     const child = byKey.get(childKey), parent = byKey.get(parentKey);
     child.parent = parent;
+    // Whether the tracker says so, or only this sidebar.
+    child.parentTracked = tracked.has(childKey);
     parent.children.push(child);
   }
   for (const parent of all) {

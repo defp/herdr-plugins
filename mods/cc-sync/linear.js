@@ -3,7 +3,7 @@
 
 const ENDPOINT = "https://api.linear.app/graphql";
 const OPEN = new Set(["triage", "backlog", "unstarted", "started"]);
-const FIELDS = "identifier title url description priority branchName dueDate state { name type } project { name } cycle { name }";
+const FIELDS = "identifier title url description priority branchName dueDate state { name type } project { name } cycle { name } parent { identifier }";
 
 async function gql(key, query, variables = {}) {
   if (!key) throw Object.assign(new Error("No Linear API key"), { notConfigured: true });
@@ -36,6 +36,7 @@ function shape(n) {
     priority: n.priority ?? 0,
     url: n.url,
     branchName: n.branchName ?? "",
+    parent: n.parent?.identifier ?? "",
     dueDate: n.dueDate ?? "",
     description: (n.description ?? "").slice(0, 600),
     cycle: n.cycle?.name ?? "",
@@ -109,4 +110,13 @@ export async function createIssue(key, { team, title, description }) {
     { input: { teamId, title, description, assigneeId: data.viewer?.id } });
   if (!out.issueCreate?.success || !out.issueCreate.issue) throw new Error("Linear didn't create the issue");
   return out.issueCreate.issue;
+}
+
+// Makes one issue the sub-issue of another, or with no parent takes it out from under the one it has.
+export async function setParent(key, id, parent) {
+  const data = await gql(key, `query($id: String!${parent ? ", $parent: String!" : ""}) { issue(id: $id) { id }${parent ? " parent: issue(id: $parent) { id }" : ""} }`, parent ? { id, parent } : { id });
+  if (!data.issue || (parent && !data.parent)) throw new Error("Linear didn't return the issue");
+  const out = await gql(key, `mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }`,
+    { id: data.issue.id, input: { parentId: parent ? data.parent.id : null } });
+  if (!out.issueUpdate?.success) throw new Error("Linear didn't apply the change");
 }

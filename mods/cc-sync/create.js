@@ -3,8 +3,8 @@
 // assigned to you, and the agent's terminal is labelled with its key, which is what links the two.
 
 import { hc, shared, setShared, notify } from "herdr";
-import { teams, createIssue as createLinear } from "./linear.js";
-import { issueTypes, createIssue as createJira } from "./jira.js";
+import { teams, createIssue as createLinear, setParent as parentLinear } from "./linear.js";
+import { issueTypes, createIssue as createJira, setParent as parentJira } from "./jira.js";
 
 const JOBS = "cc.create.jobs";
 
@@ -14,6 +14,7 @@ export class CreateJobs {
   // Call often. `host` is cc-sync: its settings, and fetch to read the source again once the ticket exists.
   check(cx, host) {
     this.meta(cx, host);
+    this.parents(cx, host);
     const job = (shared(JOBS) ?? [])[0];
     if (this.running || !job) return;
     this.running = true;
@@ -32,6 +33,28 @@ export class CreateJobs {
       setShared("cc.create.result", result);
       setShared(JOBS, (shared(JOBS) ?? []).filter((j) => j.id !== job.id));
       this.running = false;
+      cx.notify();
+    });
+  }
+
+  // A parent chosen in the sidebar for two issues of one tracker is set there too (shared "cc.parent.jobs":
+  // { id, provider, child, parent | null }), so the tracker's own hierarchy, which the sidebar goes by, says the same.
+  parents(cx, host) {
+    const job = (shared("cc.parent.jobs") ?? [])[0];
+    if (this.parenting || !job) return;
+    this.parenting = true;
+    cx.spawn(async (cx) => {
+      const name = job.provider === "jira" ? "Jira" : "Linear";
+      try {
+        if (job.provider === "jira") await parentJira(host.settings.jira, job.child, job.parent);
+        else await parentLinear(host.settings.linear.apiKey, job.child, job.parent);
+        notify({ title: job.parent ? `${job.child} is under ${job.parent} in ${name}` : `${job.child} has no parent in ${name} now`, level: "success", timeout: 6000 });
+        host.fetch(cx, job.provider);
+      } catch (e) {
+        notify({ title: `${name} didn't change ${job.child}'s parent`, body: `${String(e?.message ?? e).slice(0, 200)} It is kept in the sidebar only.`, level: "warning", timeout: 15_000 });
+      }
+      setShared("cc.parent.jobs", (shared("cc.parent.jobs") ?? []).filter((j) => j.id !== job.id));
+      this.parenting = false;
       cx.notify();
     });
   }

@@ -5,7 +5,7 @@ import { JIRA_JQL } from "./settings.js";
 
 const CATEGORY = { new: "unstarted", indeterminate: "started", done: "completed" };
 const PRIORITY = { highest: 1, urgent: 1, blocker: 1, critical: 1, high: 2, major: 2, medium: 3, low: 4, lowest: 4, minor: 4, trivial: 4 };
-const FIELDS = ["summary", "status", "priority", "project", "description", "labels", "duedate"];
+const FIELDS = ["summary", "status", "priority", "project", "description", "labels", "duedate", "parent", "issuetype"];
 
 export function siteUrl(s) {
   let url = (s ?? "").trim().replace(/\/+$/, "");
@@ -97,6 +97,9 @@ function shape(cfg, issue) {
     cycle: "",
     project: f.project?.name ?? "",
     labels: Array.isArray(f.labels) ? f.labels : [],
+    parent: f.parent?.key ?? "",
+    // Jira takes a parent only one level up: an Epic (1) for a Story or Task (0), one of those for a Sub-task (-1).
+    level: f.issuetype?.hierarchyLevel ?? 0,
   };
 }
 
@@ -203,4 +206,9 @@ export async function createIssue(cfg, { project, type, title, description }) {
     project: { key: project }, issuetype: { name: type }, summary: title, description: toAdf(description), assignee: { accountId: me.accountId } } }) });
   if (!out.key) throw new Error("Jira didn't create the issue");
   return { identifier: out.key, url: `${siteUrl(cfg.site)}/browse/${out.key}` };
+}
+
+// Sets an issue's parent, or with none clears it. Jira refuses one that isn't a level above the issue.
+export async function setParent(cfg, key, parent) {
+  await call(cfg, `/rest/api/3/issue/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ fields: { parent: parent ? { key: parent } : null } }) });
 }

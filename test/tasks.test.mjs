@@ -200,3 +200,11 @@ test("a task whose agents are all on an offline machine is Offline; one with an 
   assert.deepEqual(of(remote(["idle", "a-1-x"]), ["d7l"]), ["review", [false, true]]);
   assert.deepEqual(buildTasks({ ...data, chosen: { "linear:A-1": { stage: "shipped", at: 200 } } }, { ...remote(), offline: ["d7l"] })[0].stage, "shipped");
 });
+
+test("a parent the tracker gives comes before one chosen here, when that parent is listed", () => {
+  const issues = [linear("A-1"), linear("A-2", { parent: "A-1" }), linear("A-3", { parent: "A-9" }), linear("A-4")];
+  const of = (parents) => Object.fromEntries(buildTasks({ linear: { issues }, parents }, live()).map((t) => [t.key.slice(7), [t.parent?.key.slice(7) ?? null, Boolean(t.parentTracked)]]));
+  assert.deepEqual(of({}), { "A-1": [null, false], "A-2": ["A-1", true], "A-3": [null, false], "A-4": [null, false] });
+  // Chosen here: A-2 under A-4 loses to the tracker's A-1; A-3, whose tracker parent isn't listed, takes it.
+  assert.deepEqual(of({ "linear:A-2": "linear:A-4", "linear:A-3": "linear:A-4" }), { "A-1": [null, false], "A-2": ["A-1", true], "A-4": [null, false], "A-3": ["A-4", false] });
+});

@@ -317,7 +317,14 @@ export default class Tasks extends View {
   choose(cx, choice) {
     if (!choice || this.busy) return;
     if (props().parent) {
-      setParent(props().parent.key, choice.value, new Set(allTasks().map((x) => x.key)));
+      const tasks = allTasks(), child = tasks.find((x) => x.key === props().parent.key)?.item, parent = tasks.find((x) => x.key === choice.value)?.item;
+      setParent(props().parent.key, choice.value, new Set(tasks.map((x) => x.key)));
+      // Two issues of one tracker: cc-sync sets it there as well, where the sidebar reads it back from. Jira takes
+      // a parent only one level up, so anything else stays here. "No parent" clears the one the tracker has.
+      const there = child && (child.provider === "linear" || child.provider === "jira")
+        && (choice.value ? parent?.provider === child.provider && (child.provider !== "jira" || (parent.level ?? 0) === (child.level ?? 0) + 1) : Boolean(child.parent));
+      if (there) setShared("cc.parent.jobs", [...(shared("cc.parent.jobs") ?? []),
+        { id: `${Date.now()}`, provider: child.provider, child: child.identifier, parent: choice.value ? parent.identifier : null }]);
       return closeOverlay(props().overlay);
     }
     this.busy = true;
@@ -345,6 +352,7 @@ export default class Tasks extends View {
         cx.notify();
       })
       .child(div().px(2).text_size(11.5).text_color(t.dim).truncate().child(this.busy ? "Linking…" : of ? `Parent of ${of.title}` : `Link ${name} to`))
+      .when(Boolean(of), (el) => el.child(div().px(2).text_size(11).text_color(t.dim).child("Set in Linear or Jira too when both are issues there and it allows it.")))
       .child(Input.new(this.search).flex_none().h(30).px(9).rounded(7).border_1().border_color(t.accent).bg(t.background).text_size(12.5))
       .child(v_flex().id("cc-link-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(choices.map((c, n) => h_flex().id(`link-${n}`).h(30).px(8).gap(8).rounded(7).items_center().flex_none().cursor_pointer()
@@ -653,7 +661,7 @@ export default class Tasks extends View {
         // Its parent, which it stands with; a task with children of its own can't have one.
         .when(!task.children.length, (el) => el.child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .when(Boolean(task.parent), (el) => el.child("Part of").child(h_flex().id(`parent-${task.key}`).flex_1().min_w(0).gap(6).cursor_pointer()
-            .tooltip([task.parent.item && label(task.parent.item), task.parent.title].filter(Boolean).join(" "))
+            .tooltip([task.parent.item && label(task.parent.item), task.parent.title, !task.parentTracked && "(set here, not in the tracker)"].filter(Boolean).join(" "))
             .hover((st) => st.opacity(0.75)).on_click((_e, cx) => { this.picked = task.parent.key; cx.notify(); })
             .when(Boolean(task.parent?.item), (el) => el.child(div().flex_none().text_color(t.accent).child(label(task.parent.item))))
             .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(task.parent?.title ?? ""))))
