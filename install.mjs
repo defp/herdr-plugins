@@ -2,9 +2,9 @@
 // Copies the Command Center layout, its cc-* mods and its themes into the Herdr app's folder.
 //   node install.mjs              install or update, then check each mod
 //   node install.mjs --switch     also switch the window to the layout
-//   node install.mjs --uninstall  remove the layout, the mods, the themes and the key binding
+//   node install.mjs --uninstall  remove the layout, the mods, the themes, the key binding and the Cursor entry
 
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -51,6 +51,31 @@ function copyLookChoices() {
   writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
 }
 
+// Herdr starts Cursor as `agent`. The grok-build cask installs that name too, as another name for Grok, and then
+// Cursor shows as installed and starts Grok. Where `agent` is Grok, Cursor is pointed at its own `cursor-agent` in
+// programs.json, so it counts as installed only when it is. An entry you wrote for Cursor yourself is left alone, as
+// is a programs.json that doesn't parse; --uninstall takes the entry out again.
+const CURSOR_RUN = ["cursor-agent"];
+function fixCursor(add) {
+  const file = join(app, "programs.json");
+  let table = {};
+  try { if (existsSync(file)) table = JSON.parse(readFileSync(file, "utf8")); } catch { return; }
+  const run = table.programs?.cursor?.run;
+  if (add) {
+    const real = (name) => { try { return realpathSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim()); } catch { return null; } };
+    if (run || !real("agent") || real("agent") !== real("grok")) return;
+    table.programs = { ...table.programs, cursor: { ...table.programs?.cursor, run: CURSOR_RUN } };
+    console.log("  programs.json: Cursor runs cursor-agent, since `agent` here is Grok");
+  } else {
+    if (JSON.stringify(run) !== JSON.stringify(CURSOR_RUN)) return;
+    delete table.programs.cursor.run;
+    if (!Object.keys(table.programs.cursor).length) delete table.programs.cursor;
+    if (!Object.keys(table.programs).length) delete table.programs;
+    if (!Object.keys(table).length) return rmSync(file, { force: true });
+  }
+  writeFileSync(file, JSON.stringify(table, null, 2) + "\n");
+}
+
 if (args.has("--uninstall")) {
   for (const f of [`${LAYOUT}.json`, `${LAYOUT}.svg`]) rmSync(join(app, "layouts", f), { force: true });
   for (const m of mods) if (existsSync(join(app, "mods", m, MARKER))) rmSync(join(app, "mods", m), { recursive: true });
@@ -60,6 +85,7 @@ if (args.has("--uninstall")) {
     if (existsSync(target) && readFileSync(target, "utf8") === readFileSync(join(here, "themes", t), "utf8")) rmSync(target, { force: true });
   }
   editKeys(false);
+  fixCursor(false);
   console.log(`Removed. Kept your settings (${SETTINGS}) and data (${join(app, "data")}); delete them by hand if you like.`);
   process.exit(0);
 }
@@ -80,6 +106,7 @@ console.log(`  ${themes.length} theme${themes.length === 1 ? "" : "s"}: ${themes
 // An existing settings file is never touched. It holds API tokens, so only you can read it.
 if (!existsSync(SETTINGS)) { writeFileSync(SETTINGS, JSON.stringify(DEFAULTS, null, 2) + "\n", { mode: 0o600 }); console.log(`  wrote default settings to ${SETTINGS}`); }
 copyLookChoices();
+fixCursor(true);
 
 let failed = false;
 // A mod we used to ship stays behind after an update; its marker says it's ours to remove.
