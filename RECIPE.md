@@ -74,6 +74,11 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
   edits. It writes shared state (`cc.github`, `cc.snippets`, `cc.linear`, `cc.jira`, `cc.slack`, `cc.standup`,
   `cc.settings`), redacting the API tokens; every other mod only reads, and sends changes back as `cc.*.request` /
   `cc.*.action` / `cc.settings.update`. It owns `command-center.json` and `data/cc-slack`, `data/cc-standup`.
+- `mods/cc-status/setup.js`, every 2 s: a new local space on a linked checkout under `worktrees.directory` that git
+  made in the last 10 minutes (Herdr's own New worktree has no setup step) gets a shell split below its first
+  terminal that runs `git-wta --setup <checkout>`, when `git-wta` is installed and the repo has `.worktreeinclude`
+  or `.agents`/`.cursor` `worktrees.json`. A `cc-setup-done` file in the checkout's git folder makes it once; Start
+  from issue writes it for the checkouts it set up itself.
 - Dialogs and panes: `cc-start`, `cc-handoff`, `cc-settings` (overlays), `cc-standup` (`pane.split {mod}`).
 - `mods/cc-tasks/cc-task.mjs` (Node), run by the Tasks panel: `notes` (creates the notes file and the tab's section
   for Open notes), `summarize` (finds the tab's agent's transcript: Claude Code by `~/.claude/sessions/<pid>.json`,

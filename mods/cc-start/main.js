@@ -256,6 +256,8 @@ export default class Start extends View {
           if (this.error) { this.setupFailed = true; this.busy = false; return cx.notify(); }
         }
         if (pending) await exec("rm", ["-f", pending]).catch(() => null);
+        // cc-status sets up new worktree spaces that lack this; this one is handled.
+        if (gitDir) await exec("touch", [`${gitDir}/cc-setup-done`]).catch(() => null);
         this.busy = false;
         // The first message goes on the agent's command line.
         run("space.new", { folder: co.path, tab: name, argv: argv ? [...argv, ...(msg ? [msg] : [])] : undefined });

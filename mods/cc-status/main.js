@@ -10,6 +10,7 @@ import * as fs from "fs/promises";
 import { openIssues, moveToStarted as linearMove } from "./linear.js";
 import { sprintIssues, moveToStarted as jiraMove } from "./jira.js";
 import { withDefaults, patch, loadSettings, saveSettings, inHours } from "./settings.js";
+import { WorktreeSetup } from "./setup.js";
 
 // Claude Code installs to ~/.local/bin, which a GUI-launched app often lacks on PATH; elsewhere it's on PATH.
 let claudePath;
@@ -113,6 +114,8 @@ export default class CcStatus extends View {
       this.tick(cx);
     });
     cx.timer.every(60_000, (cx) => this.tick(cx));
+    this.worktreeSetup = new WorktreeSetup();
+    cx.timer.every(2000, (cx) => { if (this.settingsLoaded && !this.settings.demo) this.worktreeSetup.check(cx); });
     // `herdr-app do cc-status.linear` / `cc-status.github`: check now.
     cx.spawn(async (cx) => {
       for (;;) {

@@ -78,7 +78,7 @@ Jira's **Sprint JQL** defaults to `assignee = currentUser() AND sprint in openSp
 | `cc-tasks` | side panel | For each tab of the shown space: your notes, and a summary of its agent's work (goal, plan, decisions, assumptions, what's not done) that Summarize writes from the agent's transcript, plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
 | `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
-| `cc-status` | status bar | Status bar, and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear`, `cc.jira` and `cc.slack` to shared state |
+| `cc-status` | status bar | Status bar, and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear`, `cc.jira` and `cc.slack` to shared state. Also runs `git-wta --setup`, in a split below, for worktrees made with Herdr's New worktree |
 
 What it runs: `git rev-parse` once per folder, `gh pr view` for each local space's feature branch every 3 minutes,
 `gh search prs user-review-requested:@me` every 5, and `hc read` once when an agent becomes blocked. Remote spaces
