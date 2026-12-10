@@ -2,7 +2,7 @@
 // Copies the Command Center layout, its cc-* mods and its themes into the Herdr app's folder.
 //   node install.mjs              install or update, then check each mod
 //   node install.mjs --switch     also switch the window to the layout
-//   node install.mjs --uninstall  remove the layout, the mods, the themes, the key binding and the Cursor entry
+//   node install.mjs --uninstall  remove the layout, the mods, the themes, the keys and the program entries
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS } from "./mods/cc-sync/settings.js";
+import { APPS, checkLetters } from "./mods/cc-new-menu/apps.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
@@ -17,8 +18,10 @@ const LAYOUT = "command-center";
 const MARKER = ".cc-managed";
 const SETTINGS = join(app, "command-center.json");
 const THEMES = join(app, "themes");
+const PROGRAMS_STATE = join(app, "command-center-programs.json");
 const KEY_SECTION = `layout:${LAYOUT}`;
 const KEYS = { "cmd-alt-t": "layout.toggle:tasks" };
+const GLOBAL_KEYS = { "cmd-shift-t": "mod.open:cc-new-menu" };
 const args = new Set(process.argv.slice(2));
 
 const mods = readdirSync(join(here, "mods")).filter((m) => m.startsWith("cc-"));
@@ -30,15 +33,20 @@ function editKeys(add) {
   const keys = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   // Earlier versions bound their panels' keys globally, to a tab bar mod that is gone.
   for (const [key, action] of Object.entries(keys.global ?? {})) if (typeof action === "string" && action.startsWith("cc-tabs.")) delete keys.global[key];
-  const section = keys[KEY_SECTION] ??= {};
-  for (const [key, action] of Object.entries(KEYS)) {
-    if (add) {
-      if (section[key] && section[key] !== action) console.log(`  key ${key} is already bound to ${section[key]}; left it`);
-      else section[key] = action;
-    } else if (section[key] === action) delete section[key];
-  }
-  if (!Object.keys(section).length) delete keys[KEY_SECTION];
+  bindKeys(keys, KEY_SECTION, KEYS, add);
+  bindKeys(keys, "global", GLOBAL_KEYS, add);
   writeFileSync(file, JSON.stringify(keys, null, 2) + "\n");
+}
+
+function bindKeys(keys, section, wanted, add) {
+  const bound = section === "global" ? (keys.global ??= {}) : (keys[section] ??= {});
+  for (const [key, action] of Object.entries(wanted)) {
+    if (add) {
+      if (bound[key] && bound[key] !== action) console.log(`  key ${key} is already bound to ${bound[key]}; left it, so ${action} has no key`);
+      else bound[key] = action;
+    } else if (bound[key] === action) delete bound[key];
+  }
+  if (!Object.keys(bound).length) delete keys[section];
 }
 
 // The layout is Herdr's own with a column added, so it starts with the choices made for Herdr's (Settings > Look).
@@ -76,6 +84,66 @@ function fixCursor(add) {
   writeFileSync(file, JSON.stringify(table, null, 2) + "\n");
 }
 
+// Herdr's new-tab menu and this layout's own list every programs.json entry with a `run`. The apps in apps.js get
+// one where the executable is installed (`command -v` in the login shell programs start in), so neither menu offers
+// what isn't there. What we wrote is kept in PROGRAMS_STATE: a later install can update it, and --uninstall take it
+// back, while an entry you wrote yourself is never touched.
+function editPrograms(add) {
+  const file = join(app, "programs.json");
+  const before = existsSync(file) ? readFileSync(file, "utf8") : null;
+  let table;
+  try { table = before === null ? {} : JSON.parse(before); } catch { return; }
+  let state = { apps: [], programs: {} };
+  try { state = { apps: [], programs: {}, ...JSON.parse(readFileSync(PROGRAMS_STATE, "utf8")) }; } catch {}
+  const wrote = state.programs ?? {}, programs = { ...table.programs }, kept = { ...wrote };
+  const installed = add ? executables(Object.values(APPS).map((a) => a.run[0])) : new Set();
+  // What an earlier version wrote for an app we no longer list goes too.
+  for (const key of new Set([...Object.keys(APPS), ...Object.keys(wrote)])) {
+    const app = APPS[key], current = programs[key], ours = key in wrote && same(current, wrote[key]);
+    if (app && installed.has(app.run[0])) {
+      if (current && !ours) { delete kept[key]; continue; }
+      const entry = programEntry(app);
+      if (!same(current, entry)) { programs[key] = entry; console.log(`  programs.json: ${entry.name ?? key}, in the new tab menu`); }
+      kept[key] = entry;
+    } else if (ours) {
+      delete programs[key];
+      delete kept[key];
+      if (add) console.log(`  programs.json: ${key} removed, ${app ? "not installed" : "no longer an app"}`);
+    } else {
+      delete kept[key];
+    }
+  }
+  table.programs = programs;
+  if (!Object.keys(programs).length) delete table.programs;
+  const text = Object.keys(table).length ? JSON.stringify(table, null, 2) + "\n" : null;
+  if (text === null) { if (before !== null) rmSync(file, { force: true }); }
+  else if (text !== before) writeFileSync(file, text);
+  // cc-start reads `apps` to keep what starts work on a task off its agent list; `programs` is what we may remove.
+  if (add) writeFileSync(PROGRAMS_STATE, JSON.stringify({ apps: Object.keys(APPS), programs: kept }, null, 2) + "\n");
+  else rmSync(PROGRAMS_STATE, { force: true });
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const programEntry = (app) => Object.assign({}, ...["name", "icon", "tint", "tile", "color"].filter((k) => app[k] !== undefined).map((k) => ({ [k]: app[k] })), { run: app.run });
+
+// Programs start in your login shell, so its PATH is the one to ask. Only an absolute path counts: aliases and
+// functions don't survive the launcher, which runs the program itself.
+function executables(names) {
+  const script = names.map((n) => `printf '%s=%s\\n' '${n}' "$(command -v ${n} 2>/dev/null)"`).join("; ");
+  let out = "";
+  try { out = execFileSync(process.env.SHELL || "/bin/sh", ["-ilc", script], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return new Set(); }
+  const found = new Set();
+  for (const line of out.split("\n")) {
+    const at = line.indexOf("=");
+    if (at < 0) continue;
+    const name = line.slice(0, at).trim(), path = line.slice(at + 1).trim();
+    if (names.includes(name) && path.startsWith("/")) found.add(name);
+  }
+  return found;
+}
+
+checkLetters();
+
 if (args.has("--uninstall")) {
   for (const f of [`${LAYOUT}.json`, `${LAYOUT}.svg`]) rmSync(join(app, "layouts", f), { force: true });
   for (const m of mods) if (existsSync(join(app, "mods", m, MARKER))) rmSync(join(app, "mods", m), { recursive: true });
@@ -86,6 +154,7 @@ if (args.has("--uninstall")) {
   }
   editKeys(false);
   fixCursor(false);
+  editPrograms(false);
   console.log(`Removed. Kept your settings (${SETTINGS}) and data (${join(app, "data")}); delete them by hand if you like.`);
   process.exit(0);
 }
@@ -130,6 +199,7 @@ for (const m of mods) {
   writeFileSync(join(target, MARKER), "Installed from herdr-plugins; replaced on every install.\n");
 }
 editKeys(true);
+editPrograms(true);
 
 for (const m of mods) {
   try {
