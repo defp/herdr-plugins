@@ -26,13 +26,26 @@ node install.mjs --uninstall
 
 Edit here, then run `node install.mjs` again: Herdr reloads the mods in place. The installer only replaces folders
 it installed itself (marked `.cc-managed`), removes the mods earlier versions shipped, and binds ⌘⌥T (show or hide
-Tasks) for this layout in `keys.json`, leaving a key you already use. The layout starts with the choices you made
-for Herdr's own layout in Settings > Look.
+Tasks) and ⌘⇧T (the new-tab menu) in `keys.json`, leaving a key you already use. The layout starts with the choices
+you made for Herdr's own layout in Settings > Look.
 
 Herdr starts Cursor as `agent`, a name the `grok-build` cask also installs for Grok. Where `agent` is Grok, the
 installer points Cursor at `cursor-agent` in `~/.config/herdr-app/programs.json`, so Cursor is offered only when it
 is installed, in Start and in Herdr's own new-tab menu (where it then shows as not installed). An entry you wrote
 for Cursor yourself is left alone, and `--uninstall` removes the installer's.
+
+The new-tab menu (⌘⇧T, or `herdr-app do mod.open --name cc-new-menu`) lists the apps in
+`mods/cc-new-menu/apps.js` — FZF Agent (`a`), Git Changes, i.e. tuicr (`r`), Neovim (`e`), Lazygit (`g`) and Yazi
+(`y`) — then the agents installed here (`1`–`9`), then New space (`n`), New worktree (`w`) and Open worktree (`o`).
+Enter opens a plain terminal. Change a letter in `apps.js` and run `node install.mjs` again; a letter needs to be
+left alone by the other apps and the menu's own keys.
+
+The installer gives an app an entry in `~/.config/herdr-app/programs.json` only where its executable is installed
+(`command -v` in your login shell), so Herdr's own new-tab menu lists it too. It remembers what it wrote in
+`command-center-programs.json`: a later install updates those entries and `--uninstall` takes them back, while an
+entry you wrote yourself is left alone. Our menu starts an app with `exec`, so quitting it closes its tab; Herdr's
+own menu runs it in your shell, which stays open. The icons of the apps Herdr doesn't know are Lucide glyphs in
+`mods/cc-new-menu/icons/`.
 
 The layout uses `catppuccin-latte` in light mode and Herdr's `graphite` in dark mode. Themes are terminal palettes
 (`themes/<name>.json`), installed into `themes/` next to your own. One you edited is kept as
