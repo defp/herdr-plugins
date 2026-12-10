@@ -26,7 +26,7 @@ a summary of its agent's work.
   - A task is two lines. First its mark (a spinner in `working` while an agent works, else an 8 px dot: `blocked`
     when one needs you, `done` when one finished, else the stage's colour) and its title, 13 px medium. Then in
     `dim` 11.5 px: who is on it (the tab's name or the agent's title, and the space; "3 agents"; for a task without
-    agents its tracker state and project), "needs you" or "finished", `#88` with the PR's state and a ✓ ✗ …, Urgent
+    agents its tracker state and project), "needs you" or "finished", `#88` with the PR's state and a ✓ ✗ … (two PRs as `#88 ✓ #91 ✗`, more as `+1`), Urgent
     / High, the due date, and at the end its key (`ENG-412`, `docs#57`). The task of the pane you are in has a 2 px
     `accent` bar on its left and a `selected` background.
   - Under the pointer, a task has a 20 px button at the end of its first line: **Move ⌄** when it is In review,
@@ -34,11 +34,11 @@ a summary of its agent's work.
     **Start** when it is To do. A task being started says "starting…" there. A right click on a task opens the
     popup with Start work… / Start another… and Open in Linear/Jira/GitHub above the stages, each when it applies.
   - **The details**: the mark, the title at 14 px semibold and an open-in-browser icon; the key in `accent` with
-    its source and project; a `raised` box with the stage, priority and due date, the PR line (`PR #88`, Open /
+    its source and project; a `raised` box with the stage, priority and due date, a line per PR (`PR #88`, Open /
     Draft / Merged / Closed, `checks ✓ ✗ …`, approved / changes requested / review required, its title) and "Move
     to" with In review, Ready, Merged (the current one in `accent`) unless it is In progress or To do. Then
     sections behind 1 px lines, each a chevron, a name, sometimes a count badge, and text buttons at the end:
-    Agents (**Start work** / **Start another**; a row per agent: its mark, name, space and branch, status), Notes
+    Agents (**Start work** / **Start another**; a row per agent: its mark, name, space and branch, its PR's number, status), Notes
     (**Open notes**), Summary (**Summarize**, **Clear**; GOAL, PLAN ✓ ◐ ○, DECISIONS AND ASSUMPTIONS tagged
     DECISION, ASSUMPTION, YOU SAID, NOT DONE OR RISKY), Description, Properties (name left, value right).
 - **Tasks button**, an 88 px block at the end of the tab row, drawn like `sheet-tabs`' Files and Changes buttons

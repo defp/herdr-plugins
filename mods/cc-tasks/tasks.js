@@ -38,6 +38,7 @@ export const sourceOf = (task) => task.item ? (task.item.provider === "review" ?
 // A task's key as the sidebar shows it: ENG-412 as it is, a GitHub issue or PR as repo#12.
 export const label = (item) => (item.repo ? `${item.repo.split("/").pop()}#${item.number}` : item.identifier);
 
+const PR_ORDER = ["open", "draft", "merged", "closed"];
 const finished = (item) => item?.stateType === "completed" || item?.stateType === "canceled";
 
 // A working agent: In progress. Otherwise Ready or Merged if you put it there, and it stays there, agents or not.
@@ -107,9 +108,14 @@ export function buildTasks(data, live) {
 
   return [...tasks, ...own.values()].map((task) => {
     const { item, agents } = task;
-    task.pr = item?.provider === "review" ? item.pr
-      : agents.map((a) => a.branch && prs.find((p) => p.branch === a.branch && inRepo(p.repo, a.repo?.slugs))).find(Boolean)
-        ?? (item ? prs.find((p) => onBranch(item, p.branch, p.repo)) : null) ?? null;
+    // Its PRs: each agent's branch's, and for an issue any other whose branch is named after it, unless that one
+    // was closed without merging. A review is its own PR. `pr` is the first, for where one stands for the task.
+    for (const a of agents) a.pr = a.branch ? prs.find((p) => p.branch === a.branch && inRepo(p.repo, a.repo?.slugs)) ?? null : null;
+    const found = item?.provider === "review" ? [item.pr]
+      : [...agents.map((a) => a.pr).filter(Boolean), ...(item ? prs.filter((p) => p.state !== "closed" && onBranch(item, p.branch, p.repo)) : [])];
+    task.prs = found.filter((p, n) => found.findIndex((q) => q.url === p.url) === n)
+      .sort((a, b) => PR_ORDER.indexOf(a.state) - PR_ORDER.indexOf(b.state) || b.number - a.number);
+    task.pr = task.prs[0] ?? null;
     Object.assign(task, stageOf(task, data.chosen?.[task.key]), { notes: notesOf(task, teams), rank: rank(task) });
     return task;
   // A finished issue goes, and the agents on its branch with it; so does one you ignore.

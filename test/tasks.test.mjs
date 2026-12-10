@@ -121,3 +121,16 @@ test("an ignored key hides its task, by short or full key, whatever the case", (
   const data = { linear: { issues: [linear("A-1"), linear("A-2")] }, github: { issues: [issue(931), issue(932), issue(933)] }, ignore: ["fiber#931", "NervosNetwork/Fiber#932", "a-1"] };
   assert.deepEqual(buildTasks(data, live()).map((t) => t.key), ["linear:A-2", "github:nervosnetwork/fiber#933"]);
 });
+
+test("a task has every PR of its agents' branches, and others named after it unless closed", () => {
+  const pr = (number, branch, state) => ({ ...prOf(branch, state), number, url: `u${number}` });
+  const data = { jira: { issues: [{ ...linear("SC-9"), provider: "jira" }] }, repos: repos(2),
+    github: { prs: [pr(1, "sc-9-remaining", "open"), pr(2, "SC-9-SC-10-integration", "draft"), pr(3, "sc-9-old", "closed"), pr(4, "sc-9-earlier", "merged"), pr(5, "other", "open")] } };
+  const [task] = buildTasks(data, live(["idle", "SC-9-SC-10-integration"], ["idle", "sc-9-remaining"]));
+  assert.deepEqual(task.prs.map((p) => p.number), [1, 2, 4]);
+  assert.deepEqual(task.agents.map((a) => a.pr.number), [2, 1]);
+  assert.equal(task.pr.number, 1);
+  // An agent's own branch counts even when its PR was closed.
+  const [closed] = buildTasks(data, live(["idle", "sc-9-old"]));
+  assert.deepEqual(closed.prs.map((p) => p.number), [1, 2, 4, 3]);
+});

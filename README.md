@@ -44,9 +44,10 @@ still byte-for-byte the ones it copied.
 | Review | open PRs that ask for your review (`gh`) | its checkout has the PR's repo as a remote and its branch is the PR's |
 | Agent | every other agent | one task per tab |
 
-A task's pull request is the newest one from its agent's branch, in any GitHub repo the checkout has as a remote
-(so a fork's PR in its upstream is found), whoever opened it. With no agent, it is one of your 50 most recent PRs
-from a branch that matches the issue. It shows its number, Draft / Open / Merged, checks, and review state.
+A task's pull requests are the newest one from each of its agents' branches, in any GitHub repo the checkout has as
+a remote (so a fork's PR in its upstream is found), whoever opened it; and for an issue, any of your 50 most recent
+PRs from a branch named after it, unless it was closed without merging. Each shows its number, Draft / Open /
+Merged, checks, and review state.
 
 The sidebar shows one view at a time, picked in its header:
 

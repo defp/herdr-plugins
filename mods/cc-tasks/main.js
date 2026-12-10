@@ -259,7 +259,7 @@ export default class Tasks extends View {
 
     // Two lines: what it is, then who is on it and how its PR stands, with its key at the end.
     const row = (task) => {
-      const { item, pr } = task, on = active === task, status = state(task), pri = PRIORITY[item?.priority], when = due(item);
+      const { item, prs } = task, on = active === task, status = state(task), pri = PRIORITY[item?.priority], when = due(item);
       const first = task.agents[0];
       const who = task.agents.length > 1 ? `${task.agents.length} agents · ${first.spaceName}`
         : first ? [first.label !== task.title && first.label, first.spaceName].filter(Boolean).join(" · ")
@@ -303,7 +303,11 @@ export default class Tasks extends View {
         .child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .child(div().flex_1().min_w(0).truncate().child(who))
           .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(t[status]).child(AGENT[status])))
-          .when(Boolean(pr), (el) => el.child(h_flex().flex_none().gap(4).child(`#${pr.number}`).children(prBits(pr).slice(0, 2).map(([text, tone]) => div().text_color(t[tone]).child(text.replace("checks ", ""))))))
+          // One PR with its state and checks; several with a mark each (checks while open, else the state).
+          .children(prs.slice(0, 2).map((pr) => h_flex().flex_none().gap(4).child(`#${pr.number}`)
+            .children((prs.length === 1 ? prBits(pr).slice(0, 2) : prBits(pr).slice(pr.state === "open" || pr.state === "draft" ? 1 : 0, 2).slice(0, 1))
+              .map(([text, tone]) => div().text_color(t[tone]).child(text.replace("checks ", ""))))))
+          .when(prs.length > 2, (el) => el.child(div().flex_none().child(`+${prs.length - 2}`)))
           .when(Boolean(pri), (el) => el.child(div().flex_none().text_color(t[pri[1]]).child(pri[0])))
           .when(Boolean(when), (el) => el.child(div().flex_none().text_color(t[when.tone]).child(when.label)))
           .when(Boolean(item), (el) => el.child(key(item, "dim"))));
@@ -337,7 +341,7 @@ export default class Tasks extends View {
   // One task: what it is and where it stands, then foldable sections for its agents, your notes, the summary of the
   // agent's work, the issue's description and its properties.
   details(cx, t, task, tasks, ui) {
-    const { item, pr, notes: n } = task;
+    const { item, prs, notes: n } = task;
     const files = n ? this.load(cx, n) : null, s = files?.summary, busy = n && this.running[n.key], said = n && this.message[n.key];
     const canRead = n?.agent && ["claude-code", "claude", "pi"].includes(n.agent.app);
     const pri = PRIORITY[item?.priority], when = due(item), stage = STAGES.find(([id]) => id === task.stage);
@@ -376,6 +380,7 @@ export default class Tasks extends View {
       .child(div().w(10).flex_none().flex().justify_center().child(a.status === "working" ? svg(ICON("spinner")).size(10).text_color(t.working).spin(900) : ui.dot(a.status === "idle" ? "dim" : a.status)))
       .child(div().flex_none().max_w(190).truncate().child(a.label))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child([a.spaceName, a.branch].filter(Boolean).join(" · ")))
+      .when(Boolean(a.pr), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(`#${a.pr.number}`)))
       .child(div().flex_none().text_size(11.5).text_color(a.status === "blocked" ? t.blocked : a.status === "done" ? t.done : t.dim).child(AGENT[a.status] ?? a.status)));
     const properties = [
       item?.state && ["State", item.state], item?.project && ["Project", item.project], item?.cycle && ["Cycle", item.cycle],
@@ -396,7 +401,7 @@ export default class Tasks extends View {
             .child(ui.dot(STAGE_TONE[task.stage])).child(div().font_medium().child(stage?.[1] ?? task.stage))
             .when(Boolean(pri), (el) => el.child(div().text_color(t[pri[1]]).child(pri[0])))
             .when(Boolean(when), (el) => el.child(div().text_color(t[when.tone]).child(when.label))))
-          .when(Boolean(pr), (el) => el.child(h_flex().id(`pr-${task.key}`).gap(7).items_center().cursor_pointer().hover((st) => st.opacity(0.75)).on_click(() => ui.browse(pr.url))
+          .children(prs.map((pr) => h_flex().id(`pr-${task.key}-${pr.number}`).gap(7).items_center().cursor_pointer().hover((st) => st.opacity(0.75)).on_click(() => ui.browse(pr.url))
             .child(svg(ICON("git-compare")).size(11).flex_none().text_color(t.dim)).child(div().flex_none().text_color(t.muted).child(`PR #${pr.number}`))
             .children(ui.prBits(pr).map(([text, tone]) => div().flex_none().text_color(t[tone]).child(text)))
             .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(item?.provider === "review" ? `by ${pr.author}` : pr.title))))
