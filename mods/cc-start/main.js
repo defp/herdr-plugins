@@ -6,6 +6,7 @@ import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, Scrollbar }
 import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shared, setShared, pickFolder, home, appHome, readTextFile } from "herdr";
 import * as fs from "fs/promises";
 import { fetchIssue, providerName } from "./api.js";
+import { copyText } from "./clipboard.js";
 
 // Folders scanned for git repos, three levels deep: settings' repoRoots, or when unset the parent folders of
 // the repos open in Herdr (cc-status works them out). "Change folders" saves them to settings.
@@ -228,7 +229,7 @@ export default class Start extends View {
   }
 
   start(cx, skipSetup = false) {
-    if (this.busy || (this.loading && this.agent !== "shell")) return;
+    if (this.busy || this.loading) return;
     const i = props().issue;
     const msg = this.message.value().trim();
     const agent = this.agents.find((a) => a.key === this.agent);
@@ -258,6 +259,8 @@ export default class Start extends View {
         if (pending) await exec("rm", ["-f", pending]).catch(() => null);
         // cc-status sets up new worktree spaces that lack this; this one is handled.
         if (gitDir) await exec("touch", [`${gitDir}/cc-setup-done`]).catch(() => null);
+        // A shell gets no first message: the prompt goes to the clipboard to paste where it's wanted.
+        if (!argv && msg && (this.error = await copyText(msg))) { this.busy = false; return cx.notify(); }
         this.busy = false;
         // The first message goes on the agent's command line.
         run("space.new", { folder: co.path, tab: name, argv: argv ? [...argv, ...(msg ? [msg] : [])] : undefined });
@@ -266,13 +269,26 @@ export default class Start extends View {
       });
       return;
     }
-    closeOverlay(props().overlay);
-    if (this.repo.space) {
-      run("tab.new", { space: this.repo.space, name, folder: this.repo.root, argv: argv ?? undefined, task: argv && msg ? msg : undefined });
-    } else {
-      run("space.new", { folder: this.repo.root, tab: name, argv: argv ?? undefined, task: argv && msg ? msg : undefined });
-    }
-    move();
+    const open = () => {
+      closeOverlay(props().overlay);
+      if (this.repo.space) {
+        run("tab.new", { space: this.repo.space, name, folder: this.repo.root, argv: argv ?? undefined, task: argv && msg ? msg : undefined });
+      } else {
+        run("space.new", { folder: this.repo.root, tab: name, argv: argv ?? undefined, task: argv && msg ? msg : undefined });
+      }
+      move();
+    };
+    if (argv || !msg) return open();
+    // Closing the dialog cancels its calls, so the copy finishes first.
+    this.busy = "Copying the prompt…";
+    this.error = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      this.error = await copyText(msg);
+      this.busy = false;
+      if (this.error) return cx.notify();
+      open();
+    });
   }
 
   render() {
@@ -294,7 +310,7 @@ export default class Start extends View {
       .child(div().text_size(12.5).child(text));
     const branch = this.branch();
     const ready = Boolean(this.repo) && (this.where !== "worktree" || Boolean(this.wtRoot));
-    const waiting = Boolean(this.loading) && this.agent !== "shell";
+    const waiting = Boolean(this.loading);
 
     return v_flex().id("cc-start").track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); } })
@@ -337,7 +353,8 @@ export default class Start extends View {
       .child(label("AGENT"))
       .child(seg("agent", this.agents.map((a) => ({ id: a.key, label: a.name })), this.agent, (v) => { this.agent = v; }))
       .when(this.agent === "claude", (el) => el.child(label("START IN")).child(seg("mode", MODES, this.mode, (v) => { this.mode = v; })))
-      .when(this.agent !== "shell", (el) => el.child(label("FIRST MESSAGE"))
+      .child(label(this.agent === "shell" ? "PROMPT, COPIED WHEN THE SHELL OPENS" : "FIRST MESSAGE"))
+      .child(div()
         .when(Boolean(this.loading), (el) => el.child(div().h(MESSAGE_H).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
           .text_size(12.5).text_color(t.dim).child(`Loading the full issue from ${providerName(i)}…`)))
         // The padding is on a frame around the textarea: its own padding is inside the area it scrolls, so the last line
@@ -353,7 +370,8 @@ export default class Start extends View {
         .when(Boolean(this.setupFailed), (el) => el.child(div().id("cs-skip-setup").flex_none().cursor_pointer().text_color(t.foreground)
           .hover((s) => s.opacity(0.8)).on_click((_e, cx) => this.start(cx, true)).child("Start without setup")))))
       .child(h_flex().pt(18).gap(8).items_center()
-        .child(div().flex_1().text_size(11.5).text_color(t.dim).child(this.busy || `Opens a tab named “${i.identifier} ${shortTitle(i.title)}”`))
+        .child(div().flex_1().text_size(11.5).text_color(t.dim).child(this.busy
+          || `Opens a tab named “${i.identifier} ${shortTitle(i.title)}”${this.agent === "shell" ? " and copies the prompt" : ""}`))
         .child(button("cs-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
         .child(button("cs-start", this.busy ? "Starting…" : "Start", true, (cx) => this.start(cx), ready && !waiting && !this.busy)));
   }

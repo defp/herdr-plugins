@@ -4,10 +4,10 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { shared, setShared, theme, exec } from "herdr";
+import { shared, setShared, theme } from "herdr";
+import { copyText } from "./clipboard.js";
 
 const act = (a) => setShared("cc.standup.action", { ...a, at: Date.now() });
-const copyText = (text) => exec("sh", ["-c", 'printf %s "$1" | pbcopy', "sh", text]);
 const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 

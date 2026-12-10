@@ -51,7 +51,8 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
 - Linear and Jira **Start**: worktree on the issue's branch name at `<worktrees.directory>/<repo>/<branch>` as Herdr's New worktree does
   (default `~/.herdr/worktrees`; a branch that already has a checkout opens that one), set up with `git-wta --setup`
   when it is on the PATH (Start without setup if that fails), in a new space, or a
-  tab, Claude (plan, auto or ask-first) or Codex or a shell, the whole issue as the first message, repos listed
+  tab, Claude (plan, auto or ask-first) or Codex or a shell, the whole issue as the first message (a shell gets it
+  on the clipboard), repos listed
   from settings' folders with one suggested, and optionally Move to In Progress. The dialog reads the issue's full
   description and comments from the Linear GraphQL or Jira REST API as it opens (the list holds only the start of
   each description); Start waits for that, and a failed read offers Retry or a first message that says it is incomplete.
@@ -106,7 +107,7 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
 - `gh search prs --review-requested=@me` includes team requests (often dozens); `user-review-requested:@me` is direct.
 - `git diff --numstat` skips untracked files; list them with `git ls-files --others --exclude-standard`.
 - Claude Code's `~/.claude/mcp-needs-auth-cache.json` lists connectors needing sign-in; it's a hint, not an API.
-- macOS only as built: `pbcopy`, `open`.
+- macOS only as built: `open`. Copying uses the first of `wl-copy` (Wayland), `pbcopy`, `xclip` and `clip.exe` (WSL).
 
 ## Done when
 

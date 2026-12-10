@@ -4,6 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, panes, shared, setShared, theme, run, exec, knownAgents, openOverlay } from "herdr";
+import { copyText } from "./clipboard.js";
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -202,7 +203,7 @@ export default class Inbox extends View {
         .child(div().font_medium().child(`Standup${s.label ? ` for ${s.label}` : ""}`))
         .child(div().truncate().text_size(11.5).text_color(s.error ? t.blocked : t.dim).child(status)))
       .when(Boolean(s.text) && !s.running, (el) => el.child(button({ label: "Copy", primary: true,
-        run: () => exec("sh", ["-c", 'printf %s "$1" | pbcopy', "sh", s.text]) }, "su-copy")))
+        run: () => copyText(s.text) }, "su-copy")))
       .when(!s.running, (el) => el.child(button({ label: "Write now", run: () => setShared("cc.standup.request", Date.now()) }, "su-write")));
   }
 }

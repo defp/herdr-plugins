@@ -9,7 +9,7 @@ issue, a **Board** of all work, and a **standup** draft.
 
 ![The Board, with the Tasks panel](docs/board.png)
 
-Needs macOS (`pbcopy`), the Herdr app, Node, `gh` signed in, and Claude Code. Linear is read with a
+Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, and Claude Code. Linear is read with a
 personal API key and Jira with a site URL, email and API token; add them in **Settings**. Slack is read through the
 claude.ai Slack connector, so connect that in claude.ai if you want it.
 
@@ -74,7 +74,7 @@ Jira's **Sprint JQL** defaults to `assignee = currentUser() AND sprint in openSp
 | `cc-inbox` | side panel | Blocked agents with their prompt, finished agents, Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
 | `cc-linear` | side panel | Your open Linear issues by state, each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
 | `cc-jira` | side panel | Your active sprint's Jira issues by status (Done folded), each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
-| `cc-start` | dialog | Start from issue: a new worktree on the issue's branch name where Herdr puts its own (`~/.herdr/worktrees/<repo>/<branch>`, or settings.json's `worktrees.directory`), set up with `git-wta --setup` when that is installed (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (description and comments, read from the Linear or Jira API as the dialog opens), and optionally move the issue to In Progress |
+| `cc-start` | dialog | Start from issue: a new worktree on the issue's branch name where Herdr puts its own (`~/.herdr/worktrees/<repo>/<branch>`, or settings.json's `worktrees.directory`), set up with `git-wta --setup` when that is installed (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (or, for a shell, on the clipboard) (description and comments, read from the Linear or Jira API as the dialog opens), and optionally move the issue to In Progress |
 | `cc-tasks` | side panel | For each tab of the shown space: your notes, and a summary of its agent's work (goal, plan, decisions, assumptions, what's not done) that Summarize writes from the agent's transcript, plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
 | `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
