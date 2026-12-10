@@ -96,7 +96,8 @@ function shape(cfg, issue) {
     description: adfText(f.description).slice(0, 600),
     cycle: "",
     project: f.project?.name ?? "",
-    labels: Array.isArray(f.labels) ? f.labels : [],
+    // Jira's labels are bare words, with no colour of their own.
+    labels: (Array.isArray(f.labels) ? f.labels : []).map((name) => ({ name, color: null })),
     parent: f.parent?.key ?? "",
     // Jira takes a parent only one level up: an Epic (1) for a Story or Task (0), one of those for a Sub-task (-1).
     level: f.issuetype?.hierarchyLevel ?? 0,

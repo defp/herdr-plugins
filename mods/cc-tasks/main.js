@@ -72,6 +72,8 @@ function setStage(key, stage, live) {
 // else to the one its branch names. The label is the terminal's own, so it lasts as long as the agent, every Herdr
 // window sees it, and an agent can set it itself: hc label $HC_TERMINAL_ID cc.task=SC-1234
 const LINK = "cc.task";
+// An issue's labels as { name, color }; what was fetched before labels had colours is bare names.
+const labelsOf = (item) => (item?.labels ?? []).map((l) => (typeof l === "string" ? { name: l, color: null } : l));
 const linkTo = (agent) => openOverlay({ mod: "cc-tasks", kind: "popup", width: 360, height: 330,
   props: { link: { address: agent.address, name: agent.label, current: agent.link } } });
 
@@ -424,6 +426,9 @@ export default class Tasks extends View {
     const icon = (id, path, tip, action) => div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted)
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip).on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx.stop_propagation(); action(cx); cx.notify(); }).child(svg(path).size(14));
+    // An issue's label as its tracker has it: a dot in its colour (Jira's have none) and its name.
+    const tag = (l, n) => h_flex().id(`tag-${n}-${l.name}`).flex_none().max_w(110).h(16).px(5).gap(4).items_center().rounded(8).border_1().border_color(t.border).text_size(10.5).text_color(t.muted)
+      .child(div().size(6).flex_none().rounded(3).bg(l.color ?? t.dim)).child(div().min_w(0).truncate().child(l.name));
     const badge = (text) => div().flex_none().px(5).rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim).child(String(text));
     const dot = (tone) => div().size(8).flex_none().rounded(4).bg(t[tone] ?? t.dim);
     // The most urgent thing about a task's agents, as its mark: a spinner while one works, else a dot in the colour
@@ -462,7 +467,7 @@ export default class Tasks extends View {
     const root = (...children) => v_flex().id("cc-tasks").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(12.5)
       .child(header).children(notices.map((text) => div().flex_none().px(14).py(4).text_size(11.5).text_color(t.blocked).child(text))).children(children);
 
-    if (this.view === "details") return root(open ? this.details(cx, t, open, tasks, { icon, badge, dot, mark, key, prBits, browse, go, stop, starting, at })
+    if (this.view === "details") return root(open ? this.details(cx, t, open, tasks, { icon, badge, dot, mark, key, tag, prBits, browse, go, stop, starting, at })
       : div().p(20).text_color(t.dim).child("Click a task in the list, or go to a pane with an agent, to see it here."));
 
     // No pill on shows everything; with some on, only their tasks. A source that is turned off has no pill.
@@ -502,6 +507,7 @@ export default class Tasks extends View {
       const guide = () => div().absolute().left(30).w(1).bg(t.border);
       const { item, prs } = task, on = active === task || (folded && task.children.includes(active)), status = state(task), pri = PRIORITY[item?.priority], when = due(item);
       const first = task.agents[0];
+      const tags = labelsOf(item), room = 2 - (prs.length ? 1 : 0) - (status === "blocked" || status === "done" ? 1 : 0);
       const who = task.agents.length > 1 ? `${task.agents.length} agents · ${first.spaceName}`
         : first ? [first.label !== task.title && first.label, first.spaceName].filter(Boolean).join(" · ")
         : item.provider === "review" ? `Review asked by ${item.author}` : [item.state, item.project || item.repo].filter(Boolean).join(" · ");
@@ -549,6 +555,10 @@ export default class Tasks extends View {
           .when(starting.has(task.key), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("starting…"))))
         .child(h_flex().pl(22).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .child(div().id(`who-${task.key}`).flex_1().min_w(0).truncate().tooltip(task.agents.map((a) => a.label).join(", ") || who).child(who))
+          // Up to two of its labels, one fewer for each of a PR and a status the line also has to hold, the rest as a
+          // count; all of them are in its details.
+          .children(tags.slice(0, room).map((l) => tag(l, task.key)))
+          .when(room > 0 && tags.length > room, (el) => el.child(div().id(`tags-${task.key}`).flex_none().tooltip(tags.map((l) => l.name).join(", ")).child(`+${tags.length - room}`)))
           .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(t[status]).child(AGENT[status])))
           .when(task.stage === "offline", (el) => el.child(div().flex_none().child(`${task.agents[0].machine} is offline`)))
           // One PR with its state and checks; several with a mark each (checks while open, else the state).
@@ -658,6 +668,7 @@ export default class Tasks extends View {
           .when(Boolean(item), (el) => el.child(ui.icon("cc-open-issue", "mods/cc-tasks/open.svg", `Open in ${SOURCE[item.provider]}`, () => ui.browse(item.url)))))
         .when(Boolean(item), (el) => el.child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .child(ui.key(item, "accent")).child([item.provider === "review" ? "Review requested" : SOURCE[item.provider], item.project].filter(Boolean).join(" · "))))
+        .when(labelsOf(item).length > 0, (el) => el.child(h_flex().pl(18).gap(5).flex_wrap().children(labelsOf(item).map((l) => ui.tag(l, "details")))))
         // Its parent, which it stands with; a task with children of its own can't have one.
         .when(!task.children.length, (el) => el.child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .when(Boolean(task.parent), (el) => el.child("Part of").child(h_flex().id(`parent-${task.key}`).flex_1().min_w(0).gap(6).cursor_pointer()

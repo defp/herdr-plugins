@@ -3,8 +3,11 @@
 
 import { exec } from "herdr";
 
-const PR = `number title url isDraft state reviewDecision headRefName repository { nameWithOwner } author { login }
+const LABELS = "labels(first: 10) { nodes { name color } }";
+const PR = `number title url isDraft state reviewDecision headRefName repository { nameWithOwner } author { login } ${LABELS}
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
+// GitHub gives a label's colour as six hex digits.
+const labels = (n) => (n.labels?.nodes ?? []).map((l) => ({ name: l.name, color: l.color ? `#${l.color}` : null }));
 // A request that got no answer (a dropped connection) is sent again.
 const ATTEMPTS = 3;
 const CI = { SUCCESS: "pass", FAILURE: "fail", ERROR: "fail", PENDING: "pending", EXPECTED: "pending" };
@@ -12,7 +15,7 @@ const REVIEW = { APPROVED: "approved", CHANGES_REQUESTED: "changes", REVIEW_REQU
 
 const pr = (n) => ({
   number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? "", branch: n.headRefName ?? "",
-  author: n.author?.login ?? "",
+  author: n.author?.login ?? "", labels: labels(n),
   state: n.state === "OPEN" ? (n.isDraft ? "draft" : "open") : String(n.state ?? "").toLowerCase(),
   review: REVIEW[n.reviewDecision] ?? null,
   ci: CI[n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state] ?? "none",
@@ -25,7 +28,7 @@ export async function github(reviews, branches = []) {
   const query = `query {
     reviews: search(query: "is:open is:pr ${asked} archived:false", type: ISSUE, first: 30) { nodes { ... on PullRequest { ${PR} } } }
     issues: search(query: "is:open is:issue assignee:@me archived:false", type: ISSUE, first: 50) {
-      nodes { ... on Issue { number title url body repository { nameWithOwner } } } }
+      nodes { ... on Issue { number title url body repository { nameWithOwner } ${LABELS} } } }
     prs: search(query: "is:pr author:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ... on PullRequest { ${PR} } } }
     ${branches.map(({ repo, branch }, i) => {
       const [owner, name] = repo.split("/");
@@ -47,12 +50,12 @@ export async function github(reviews, branches = []) {
     issues: nodes("issues").map((n) => {
       const repo = n.repository?.nameWithOwner ?? "";
       return { provider: "github", identifier: `${repo}#${n.number}`, number: n.number, repo, title: n.title, url: n.url,
-        state: "Open", stateType: "unstarted", description: (n.body ?? "").slice(0, 600) };
+        state: "Open", stateType: "unstarted", description: (n.body ?? "").slice(0, 600), labels: labels(n) };
     }),
     reviews: nodes("reviews").map((n) => {
       const p = pr(n);
       return { provider: "review", identifier: `${p.repo}#${p.number}`, number: p.number, repo: p.repo, title: p.title, url: p.url,
-        branch: p.branch, author: p.author, pr: p };
+        branch: p.branch, author: p.author, labels: p.labels, pr: p };
     }),
     prs,
   };
