@@ -35,6 +35,9 @@ export function onBranch(item, branch, slugs) {
 export const FILTERS = [["linear", "Linear"], ["jira", "Jira"], ["github", "GitHub"], ["none", "No task"]];
 export const sourceOf = (task) => task.item ? (task.item.provider === "review" ? "github" : task.item.provider) : task.pr ? "github" : "none";
 
+// A task's key as the sidebar shows it: ENG-412 as it is, a GitHub issue or PR as repo#12.
+export const label = (item) => (item.repo ? `${item.repo.split("/").pop()}#${item.number}` : item.identifier);
+
 const finished = (item) => item?.stateType === "completed" || item?.stateType === "canceled";
 
 // A working agent: In progress. Otherwise Ready or Merged if you put it there, and it stays there, agents or not.
@@ -67,9 +70,12 @@ function notesOf(task, teams) {
 const URGENCY = { blocked: 0, done: 1, working: 2, idle: 3 };
 const rank = (task) => [Math.min(4, ...task.agents.map((a) => URGENCY[a.status] ?? 3)), task.item ? task.item.priority || 5 : 6, task.item?.dueDate || "9"];
 
-// data: { linear, jira, github, repos, chosen } from shared state; live: { agents, panes, spaces } from Herdr.
+// data: { linear, jira, github, repos, chosen, ignore } from shared state; live: { agents, panes, spaces } from Herdr.
 export function buildTasks(data, live) {
   const gh = data.github ?? {};
+  // Settings' ignore list names tasks by key, short (fiber#931) or with the owner (nervosnetwork/fiber#931).
+  const ignore = new Set((Array.isArray(data.ignore) ? data.ignore : []).map((key) => String(key).trim().toLowerCase()));
+  const ignored = (item) => Boolean(item) && (ignore.has(label(item).toLowerCase()) || ignore.has(item.identifier.toLowerCase()));
   // Anything without a provider and key is not ours: shared state can still hold what an older version saved.
   const items = [...(data.linear?.issues ?? []), ...(data.jira?.issues ?? []), ...(gh.issues ?? []), ...(gh.reviews ?? [])]
     .filter((item) => item?.provider && item.identifier);
@@ -106,6 +112,6 @@ export function buildTasks(data, live) {
         ?? (item ? prs.find((p) => onBranch(item, p.branch, p.repo)) : null) ?? null;
     Object.assign(task, stageOf(task, data.chosen?.[task.key]), { notes: notesOf(task, teams), rank: rank(task) });
     return task;
-  // A finished issue goes, and the agents on its branch with it.
-  }).filter((task) => !finished(task.item)).sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || String(a.rank[2]).localeCompare(String(b.rank[2])));
+  // A finished issue goes, and the agents on its branch with it; so does one you ignore.
+  }).filter((task) => !finished(task.item) && !ignored(task.item)).sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || String(a.rank[2]).localeCompare(String(b.rank[2])));
 }

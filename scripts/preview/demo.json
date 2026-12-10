@@ -21,6 +21,17 @@
           ]
         },
         {
+          "name": "webhook tests",
+          "panes": [
+            {
+              "app": "claude-code",
+              "status": "idle",
+              "screen": "backfill.txt",
+              "title": "Webhook retry tests"
+            }
+          ]
+        },
+        {
           "name": "rate limits",
           "branch": "eng-431-rate-limit",
           "panes": [

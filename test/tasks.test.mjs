@@ -115,3 +115,9 @@ test("filters: an issue by its tracker, a review and an agent with a PR by GitHu
   assert.deepEqual(Object.fromEntries(tasks.map((t) => [t.key, sourceOf(t)])),
     { "linear:A-1": "linear", "jira:SC-2": "jira", "review:acme/api#8": "github", "tab:tab0": "github", "tab:tab1": "none" });
 });
+
+test("an ignored key hides its task, by short or full key, whatever the case", () => {
+  const issue = (number) => ({ provider: "github", identifier: `nervosnetwork/fiber#${number}`, number, repo: "nervosnetwork/fiber", title: "i" });
+  const data = { linear: { issues: [linear("A-1"), linear("A-2")] }, github: { issues: [issue(931), issue(932), issue(933)] }, ignore: ["fiber#931", "NervosNetwork/Fiber#932", "a-1"] };
+  assert.deepEqual(buildTasks(data, live()).map((t) => t.key), ["linear:A-2", "github:nervosnetwork/fiber#933"]);
+});

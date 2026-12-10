@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Opens Command Center in its own Herdr window filled with scripts/preview/demo.json, saves preview.png, then closes
-// the window and deletes everything it made.
+// Opens Command Center in its own Herdr window filled with scripts/preview/demo.json, saves preview.png (the task
+// list) and docs/details.png (a task's details), then closes the window and deletes everything it made.
 //
 // The window has its own app home, HOME and herdr-core, so it never sees or changes your spaces, logins, caches
 // or agents. Settings "demo": true stops all fetching: no gh, no Claude runs. Modeled on Bettr's scripts/preview.py.
-//   node scripts/preview.mjs           make the screenshot
+//   node scripts/preview.mjs           make both screenshots
 //   node scripts/preview.mjs --keep    leave the window open (Ctrl-C to clean up)
 
 import { execFileSync, spawn } from "node:child_process";
@@ -137,6 +137,9 @@ try {
   if (focus) herdr("pane.focus", { terminal: focus });
   sleep(5000); // cc-sync loads the demo data and finds each terminal's repo
   shot(join(ROOT, "preview.png"));
+  herdr("cc-tasks.details");
+  sleep(1500);
+  shot(join(ROOT, "docs/details.png"));
   if (keep) { console.log("The window stays open; press Ctrl-C to close it and clean up."); setInterval(() => {}, 1 << 30); }
   else stop();
 } catch (e) {

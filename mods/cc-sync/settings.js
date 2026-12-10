@@ -8,6 +8,7 @@ export const JIRA_JQL = "assignee = currentUser() AND sprint in openSprints() OR
 
 export const DEFAULTS = {
   repoRoots: null, // folders Start lists repos from; null: the parent folders of the repos open in Herdr
+  ignore: [], // tasks to leave out, by key as the sidebar shows it: "SC-1234", "fiber#931"
   notes: { editor: "nvim" }, // the command and arguments for Open notes and for this file; the file goes last
   // Run with sh in each new worktree; $ROOT_WORKTREE_PATH is the repo's main checkout. "" turns it off.
   worktree: { setup: 'git-wta --setup "$ROOT_WORKTREE_PATH" .' },

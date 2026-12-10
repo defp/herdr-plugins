@@ -490,37 +490,13 @@
                   ],
                   "children": [
                     {
-                      "id": "tasks-list",
+                      "id": "tasks-body",
                       "type": "block",
-                      "size": {
-                        "weight": 1
-                      },
-                      "min": 32,
                       "content": {
                         "mod": "cc-tasks"
                       }
-                    },
-                    {
-                      "id": "tasks-notes",
-                      "type": "block",
-                      "size": {
-                        "px": 420
-                      },
-                      "min": 32,
-                      "content": {
-                        "mod": "cc-tasks",
-                        "props": {
-                          "pane": "notes"
-                        }
-                      }
                     }
-                  ],
-                  "divider": {
-                    "width": 1,
-                    "color": "border",
-                    "hover": "accent",
-                    "active": "accent"
-                  }
+                  ]
                 }
               ],
               "divider": {

@@ -3,7 +3,7 @@
 // the repos behind the open terminals to "cc.repos". It also runs Start's jobs and sets up new worktrees.
 
 import { View, div } from "gpui-kit";
-import { spaces, panes, theme, run, exec, shared, setShared, home, appHome, notify, nextCommand, checking } from "herdr";
+import { spaces, panes, theme, run, exec, shared, setShared, home, appHome, notify, nextCommand, checking, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 import { openIssues, moveToStarted as linearMove } from "./linear.js";
 import { sprintIssues, moveToStarted as jiraMove } from "./jira.js";
@@ -46,6 +46,14 @@ export default class Sync extends View {
       this.tick(cx);
     });
     cx.timer.every(60_000, (cx) => this.tick(cx));
+    // The settings file is edited by hand: a save applies at once, not at the next tick.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const changed = await watchFolder(appHome()).catch(() => null);
+        if (!changed) { await cx.sleep(30_000); continue; }
+        if (this.loaded && changed.some((path) => path === appHome() || path.endsWith("/command-center.json"))) { await this.readSettings(); cx.notify(); }
+      }
+    });
     cx.timer.every(2000, (cx) => {
       if (!this.loaded) return;
       this.jobs.check(cx, this);
@@ -62,13 +70,14 @@ export default class Sync extends View {
     });
   }
 
-  // The file is edited by hand, so it is read again each minute; one that doesn't parse keeps the last good settings.
+  // The file is edited by hand, so it is read again when it changes and each minute; one that doesn't parse keeps
+  // the last good settings.
   // Tokens stay out of shared state (and so out of shared.json): other mods see only whether a source is ready.
   async readSettings() {
     const { settings, error } = await loadSettings(this.settingsPath);
     if (settings) this.settings = settings;
     const s = this.settings;
-    const next = { file: this.settingsPath, error, demo: Boolean(s.demo), notes: s.notes, worktree: s.worktree,
+    const next = { file: this.settingsPath, error, demo: Boolean(s.demo), notes: s.notes, worktree: s.worktree, ignore: s.ignore,
       ...Object.fromEntries(Object.entries(SOURCES).map(([name, src]) => [name, { enabled: s[name].enabled !== false, ready: Boolean(src.ready(s)), everyMin: s[name].everyMin }])) };
     if (!same(next, shared("cc.settings"))) setShared("cc.settings", next);
   }

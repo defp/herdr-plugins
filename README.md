@@ -3,15 +3,17 @@
 [Herdr](https://herdr.dev)'s own layout with one thing added: a **Tasks** sidebar on the right. It lists your Linear
 and Jira issues, the GitHub issues assigned to you, the pull requests that ask for your review and every agent that
 works on none of those, as one list in five stages: **In progress**, **In review**, **Ready**, **Merged** and
-**To do**. Each task shows its agents and its branch's pull request. A second pane under the list shows your notes
-and a summary of the agent's work for the task of the tab you are in.
+**To do**. The task of the pane you are in is marked and scrolled to. Click a task for its details: its agents,
+its branch's pull request, your notes and a summary of the agent's work.
 
-![Command Center: the Tasks sidebar](preview.png)
+![Command Center: the task list](preview.png)
+
+![A task's details](docs/details.png)
 
 Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, and Claude Code for summaries. Linear is read
 with a personal API key and Jira with a site URL, email and API token.
 
-The screenshot is made by `node scripts/preview.mjs` from made-up data (`scripts/preview/demo.json`) in a
+Both screenshots are made by `node scripts/preview.mjs` from made-up data (`scripts/preview/demo.json`) in a
 separate Herdr window with its own home folder and herdr-core, so it never touches your spaces or logins.
 
 ## Install
@@ -44,9 +46,22 @@ still byte-for-byte the ones it copied.
 
 A task's pull request is the newest one from its agent's branch, in any GitHub repo the checkout has as a remote
 (so a fork's PR in its upstream is found), whoever opened it. With no agent, it is one of your 50 most recent PRs
-from a branch that matches the issue. It shows its number, Draft / Open / Merged, checks, and review state. Click
-it to open it; click an agent to go to its terminal; click a task's key (`SC-1234`, `docs#57`) to open the issue or
-PR in the browser.
+from a branch that matches the issue. It shows its number, Draft / Open / Merged, checks, and review state.
+
+The sidebar shows one view at a time, picked in its header:
+
+- **Tasks**, the list. Each task is two lines: its title, then who is on it, what needs you ("needs you",
+  "finished"), its PR, priority and due date, and its key. The task of the pane you are in has an accent bar, and
+  the list scrolls to it when you move to another pane. Click a task's key (`SC-1234`, `docs#57`) to open the issue
+  or PR in the browser; click anywhere else on the task to open its details. The search box filters by key or text.
+  With the pointer on a task, a button shows at its top right: **Move** for one In review, Ready or Merged (pick
+  the stage to move it to), **Start** for one To do. A right click on a task opens a menu with the same stages,
+  and for an issue or PR, Start and Open in the browser.
+- **Details**, one task: where it stands and its PR (click it to open it), then sections you can fold: Agents
+  (click one to go to its terminal; **Start work** is here), Notes, Summary, Description and Properties. It shows
+  the task you clicked, and when you move to another pane, that pane's task. Opening a task's details brings its
+  first agent's pane forward, unless you are already in a pane of one of its agents; when a task has several
+  agents, the one of the pane you are in is marked.
 
 The pills under the header filter the list: **Linear**, **Jira**, **GitHub** (issues, reviews, and agents whose
 branch has a PR) and **No task** (agents with neither an issue nor a PR), each with its count. With none on,
@@ -62,11 +77,13 @@ The workflow the stages follow: start a task with an agent, review what it did, 
 | Merged | you put it there |
 | To do | it has no agent |
 
-Open a task that isn't In progress or To do and pick **In review**, **Ready** or **Merged** under "Move to". Ready
+Open the details of a task that isn't In progress or To do and pick **In review**, **Ready** or **Merged** under
+"Move to". Ready
 and Merged stay as you set them: a working agent shows the task In progress meanwhile, and it stays Merged after
 its tab is closed. A PR's state moves nothing by itself; it is shown on the task for you to act on.
 
-A task its tracker calls done (or cancelled) is not listed, nor are the agents on its branch. An agent that is a
+A task its tracker calls done (or cancelled) is not listed, nor are the agents on its branch; the same goes for a
+task whose key is in settings' `ignore`. An agent that is a
 task of its own goes when its tab is closed. To do is shown last, under the work that is under way.
 
 The **Tasks** button at the end of the tab row (or ⌘⌥T) shows and hides the sidebar. The header's ↻ checks Linear,
@@ -75,7 +92,7 @@ show or hide", "Tasks: refresh" and "Tasks: settings".
 
 ## Start
 
-**Start** on a task without an agent (or **Start another** on an open one) asks for:
+**Start work** in a task's details (or **Start another** when it has agents) asks for:
 
 - the repo (the repos open in Herdr, then every repo under `repoRoots`; a GitHub task suggests its own), and a new
   worktree or a new tab in the repo;
@@ -111,10 +128,8 @@ that closes when the setup succeeds. `"setup": ""` turns it off.
 
 ## Notes and summary
 
-The sidebar has two panes: the task list, and under it the notes and summary of the task of the tab you are in.
-Click another task to see its own (until you change tabs). Click a pane's header to fold it to that header and
-again to open it; drag the line between the panes to change how the height is shared. A task has notes and a
-summary when it has an agent on this computer in a git repo. They live in the repo, in `.agents/tasks/` (added to
+They are in a task's details, in the Notes and Summary sections. A task has them when it has an agent on this
+computer in a git repo. They live in the repo, in `.agents/tasks/` (added to
 `.git/info/exclude`): `<ISSUE>.md` for a Linear or Jira issue (also once the issue is finished and no longer
 listed, as long as the branch carries its key), `<repo>-<number>.md` for a GitHub issue or review, else
 `<space>.md` with a `## <tab>` section.
@@ -130,13 +145,14 @@ Nothing in `~/.claude` is changed for this.
 
 ## Settings
 
-`~/.config/herdr-app/command-center.json`, edited by hand (the gear opens it in your notes editor) and read again
-each minute. The installer writes it, readable only by you, when it's missing. Tokens stay in this file: mods other
+`~/.config/herdr-app/command-center.json`, edited by hand (the gear opens it in your notes editor) and applied as
+soon as you save it. The installer writes it, readable only by you, when it's missing. Tokens stay in this file: mods other
 than `cc-sync` see only whether a source is ready.
 
 | Key | Default | |
 |---|---|---|
 | `repoRoots` | `null` | folders Start lists repos from, three levels deep; `null`: the parent folders of the repos open in Herdr |
+| `ignore` | `[]` | tasks to leave out of the sidebar, by key as it shows them: `["SC-1234", "fiber#931"]` |
 | `notes.editor` | `"nvim"` | the command and arguments; the file goes last |
 | `worktree.setup` | `git-wta --setup "$ROOT_WORKTREE_PATH" .` | see Worktree setup |
 | `github` | `{ "enabled": true, "everyMin": 3, "reviews": "direct" }` | `"reviews": "all"` adds your teams' review requests |

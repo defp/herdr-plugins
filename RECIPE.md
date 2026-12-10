@@ -13,30 +13,34 @@ a summary of its agent's work.
   (`sheet-tabs`, with Files and Changes), the rounded sheet with the shown tab's panes (`sheet-pane` headers) and
   the Files / Changes panel. Theme `catppuccin-latte` in light mode, `graphite` in dark; all mod colours come from
   `theme()`.
-- **Tasks**, a 380 px column (280–900) at the sheet's right edge, behind a 1 px divider, on `background`, in two
-  panes: the task list, and the open task's notes and summary.
-  - The list's header: "Tasks", when the sources were last read ("2m ago", "checking…"), a refresh icon, a gear.
-  - Under the header, filter pills (22 px, fully rounded, `accent` when on) with counts: Linear, Jira, GitHub,
-    No task. None on shows everything; the choice is kept in the list copy's `localStorage`.
-  - Under it, in `blocked`, one line per problem: a source's error, a source that is on with no token, a settings
-    file that doesn't parse.
-  - Five sections, each a chevron, its name in capitals and a count: IN PROGRESS, IN REVIEW, READY, MERGED, TO DO.
-    Click a heading to fold it.
-  - A task row (12 px sides, 7 px above and below): its key in `accent` 11 px (`ENG-412`, `docs#57`; a review also
-    has a REVIEW tag), the title at 12.5 px, then Urgent / High, the due date (Due today, Due tomorrow, Overdue 2d,
-    Due Dec 12), and **Start** when it has no agent. Below, one 11.5 px line per agent (a spinner in `working`, or a
-    7 px dot in the status colour; the tab's name, or the agent's title in a tab nobody named, then its space in
-    `dim`; working, needs you, finished, idle) and one for the pull request
-    (`#88`, Open / Draft / Merged / Closed, `checks ✓ ✗ …`, approved / changes requested / review required, then
-    its title, or "by <author>" on a review).
-  - The open task's row has a `raised` background.
-  - Each pane starts with a 32 px header that folds it when clicked: a chevron, then "Tasks", the age and the two
-    icons, or the open task's key and title.
-  - The notes pane, 420 px at first, behind a 1 px line that turns `accent` under the pointer and drags: the start
-    of the description when the task has no agent; buttons **Open in Linear/Jira/GitHub**, **Start** or **Start
-    another**, **Open notes**, **Summarize**, **Clear**; "Move to" with In review, Ready, Merged (the current one in
-    `accent`) unless it is In progress or To do; YOUR NOTES; then the summary: GOAL, PLAN (✓ ◐ ○), DECISIONS AND
-    ASSUMPTIONS (tagged DECISION, ASSUMPTION, YOU SAID), NOT DONE OR RISKY.
+- **Tasks**, a 380 px column (280–900) at the sheet's right edge, behind a 1 px divider, on `background`. One view
+  at a time:
+  - A 40 px header over a 1 px line: two tabs, **Tasks** with a count badge and **Details** (26 px, 6 px corners;
+    the shown one `raised` with a border), then when the sources were last read ("2m ago", "checking…"), a refresh
+    icon and a gear. Under it, in `blocked`, one line per problem: a source's error, a source that is on with no
+    token, a settings file that doesn't parse.
+  - **The list**: a search box (30 px, `raised`), then filter buttons with counts (26 px, 6 px corners, `accent`
+    when on): Linear, Jira, GitHub, No task. Then five groups, each behind a 1 px line: a chevron, a dot in the
+    stage's colour (In progress `working`, In review `accent`, Ready `ansi2`, Merged `ansi5`, To do `dim`), its name
+    and a count badge. Click a heading to fold it.
+  - A task is two lines. First its mark (a spinner in `working` while an agent works, else an 8 px dot: `blocked`
+    when one needs you, `done` when one finished, else the stage's colour) and its title, 13 px medium. Then in
+    `dim` 11.5 px: who is on it (the tab's name or the agent's title, and the space; "3 agents"; for a task without
+    agents its tracker state and project), "needs you" or "finished", `#88` with the PR's state and a ✓ ✗ …, Urgent
+    / High, the due date, and at the end its key (`ENG-412`, `docs#57`). The task of the pane you are in has a 2 px
+    `accent` bar on its left and a `selected` background.
+  - Under the pointer, a task has a 20 px button at the end of its first line: **Move ⌄** when it is In review,
+    Ready or Merged, opening a 170 px popup with those three stages (a dot, the name, a tick on the current one);
+    **Start** when it is To do. A task being started says "starting…" there. A right click on a task opens the
+    popup with Start work… / Start another… and Open in Linear/Jira/GitHub above the stages, each when it applies.
+  - **The details**: the mark, the title at 14 px semibold and an open-in-browser icon; the key in `accent` with
+    its source and project; a `raised` box with the stage, priority and due date, the PR line (`PR #88`, Open /
+    Draft / Merged / Closed, `checks ✓ ✗ …`, approved / changes requested / review required, its title) and "Move
+    to" with In review, Ready, Merged (the current one in `accent`) unless it is In progress or To do. Then
+    sections behind 1 px lines, each a chevron, a name, sometimes a count badge, and text buttons at the end:
+    Agents (**Start work** / **Start another**; a row per agent: its mark, name, space and branch, status), Notes
+    (**Open notes**), Summary (**Summarize**, **Clear**; GOAL, PLAN ✓ ◐ ○, DECISIONS AND ASSUMPTIONS tagged
+    DECISION, ASSUMPTION, YOU SAID, NOT DONE OR RISKY), Description, Properties (name left, value right).
 - **Tasks button**, an 88 px block at the end of the tab row, drawn like `sheet-tabs`' Files and Changes buttons
   (28 px tall, 14 px icon, `selected` while the column shows).
 - **Start**, a 600 px dialog: the task's key, source and title; WHERE (New worktree | New tab in the repo), a repo
@@ -50,16 +54,19 @@ a summary of its agent's work.
 - Stage: an agent `working` → In progress. Otherwise Ready or Merged when chosen by hand (shared `cc.stage`,
   `{key: "ready" | "merged"}`), which stays through later work and after the agents are gone. Otherwise In review
   with an agent (`blocked`, `idle` or `done`), To do without one. A PR's state moves nothing.
-- An issue whose tracker state is completed or cancelled is not listed, and neither are the agents on its branch.
-- The open task is the one with an agent in the focused tab; clicking a row opens that one until the tab changes
-  (shared `cc.tasks.picked`), and unfolds the notes pane.
-- Folding a pane resizes its block to 32 px and gives the other `weight: 1`; opening it puts both back as they were
-  (shared `cc.tasks.sizes`). `cc-tasks.list` and `cc-tasks.notes` do the same from a key.
+- An issue whose tracker state is completed or cancelled is not listed, and neither are the agents on its branch;
+  nor is one whose key (`SC-1234`, `fiber#931` or `owner/fiber#931`, any case) is in settings' `ignore`.
+- The active task is the one with an agent in the focused pane (else in the focused tab). When the focused pane
+  changes: the list scrolls to the active task (`ScrollHandle.scroll_to_item`), unfolding its stage; the details
+  show it, dropping the task that was clicked. Clicking a task shows its details and goes to its first agent
+  (`space.select`, `tab.select`, `pane.focus`), unless the focused pane is one of its agents'. With several
+  agents, the row of the focused pane's agent has the list's accent bar and `selected` background.
+  `cc-tasks.list` and `cc-tasks.details` switch the view from a key.
 - Within a stage: tasks with a blocked agent first, then finished, working, idle; then by priority and due date.
 - An agent joins the first task whose branch matches (see README's table); otherwise its tab is a task of its own,
   titled with the tab's name, or the agent's title when nobody named the tab.
-- Clicking a row opens it in the notes pane; an agent line goes to its space, tab and terminal; a task's key, a PR
-  line and Open in … open the browser.
+- In the details, an agent's row goes to its space, tab and terminal; a task's key, the PR line and the icon beside
+  the title open the browser.
 - A task's filter is its tracker; GitHub for a GitHub issue, a review, or an agent with a PR on its branch; No task
   for an agent with neither.
 - Start posts a job and closes. `cc-sync` makes the worktree (or reuses the branch's checkout), marks it set up,
@@ -69,13 +76,13 @@ a summary of its agent's work.
 
 ## Built from
 
-- `layouts/command-center.json`: Herdr's `main.json` with root `title` and `theme`, a column `tasks` (blocks
-  `tasks-list` → `cc-tasks` and `tasks-notes` → `cc-tasks` with props `{pane: "notes"}`, a divider between them)
-  as the last child of `sheet`, `work-bottom` (the 8 px row under the sheet) turned
+- `layouts/command-center.json`: Herdr's `main.json` with root `title` and `theme`, a column `tasks` (block
+  `tasks-body` → `cc-tasks`) as the last child of `sheet`, `work-bottom` (the 8 px row under the sheet) turned
   into a block showing `cc-sync`, and the `tabs` block put in a row `tab-row` with a block `tasks-button`
   (`cc-tasks` with props `{button: true}`) after it. The `pane_gaps` option gives `tasks` what it gives `panel`.
 - `cc-sync` (always shown, so always running; draws `chrome`):
-  - `settings.js`: `command-center.json` with defaults; read each minute; published without tokens as `cc.settings`.
+  - `settings.js`: `command-center.json` with defaults; read when it changes (`watchFolder` on the app home) and each
+    minute; published without tokens as `cc.settings`.
   - `linear.js`, `jira.js`, `github.js` → shared `cc.linear`, `cc.jira` (`{issues, at, running, error}`) and
     `cc.github` (`{issues, reviews, prs, …}`, one `gh api graphql` request: three searches, and the newest PR of
     every branch checked out in a terminal, per GitHub remote), each on its `everyMin`, or at once on
@@ -89,6 +96,7 @@ a summary of its agent's work.
   - The setup command is `env ROOT_WORKTREE_PATH=<main checkout> sh -c '<worktree.setup>'` in the worktree.
 - `cc-tasks`: `tasks.js` is plain JavaScript (`buildTasks`, tested by `node --test test/`); `main.js` draws it.
   `cc-task.mjs` (Node) makes the notes file, summarizes an agent's transcript with one Haiku run, clears a summary.
+  A task's popup menu is the same mod, opened with `openOverlay({ kind: "popup", props: { menu: {…} } })`.
   The stage chosen by hand is shared `cc.stage`.
 - `cc-start`: `knownAgents()` for the agents; repos from `cc.repos`; the job goes to `cc.start.jobs`.
 - Herdr commands used: `layout.toggle`, `space.select`, `tab.select`, `pane.focus`, `space.new`, `tab.new`,
@@ -123,8 +131,12 @@ a summary of its agent's work.
 
 - `node install.mjs` prints `ok` for `cc-start`, `cc-sync` and `cc-tasks`, and `herdr-app status` shows no errors.
 - `node --test test/` passes.
-- `node scripts/preview.mjs` saves `preview.png`: one task In progress, two In review, one Ready, one Merged, six
-  To do, and under them ENG-412 open with two notes, its goal, four plan steps and three decisions.
+- `node scripts/preview.mjs` saves `preview.png` (the list: one task In progress with the accent bar, two In
+  review, one Ready, one Merged, six To do) and `docs/details.png` (ENG-412: its PR, two agents with the focused
+  one marked, two notes, its
+  goal, four plan steps and three decisions).
+- Going to another agent's pane moves the accent bar there and scrolls it into view; with Details shown, it shows
+  that agent's task.
 - ⌘⌥T and the Tasks button hide and show the Tasks column; the gear opens `command-center.json` in a new tab.
 - With a Linear API key and Jira's site, email and token, their issues appear within a minute; a branch named
   after an issue puts its agent under that issue, and its open PR shows there.
