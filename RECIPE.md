@@ -56,6 +56,11 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
   from settings' folders with one suggested, and optionally Move to In Progress. The dialog reads the issue's full
   description and comments from the Linear GraphQL or Jira REST API as it opens (the list holds only the start of
   each description); Start waits for that, and a failed read offers Retry or a first message that says it is incomplete.
+  Start itself doesn't wait: the dialog closes at once and cc-status makes the worktree, sets it up and opens the space
+  (focus: false, so it doesn't take the keyboard from wherever you are), then toasts "<issue> is ready" (click it to go
+  there). A failed setup toasts what went wrong, keeps the full output in `data/cc-start/setup.log` and leaves the
+  checkout's `cc-start-setup-pending` marker, so Start again retries the setup and shows the error with
+  "Start without setup".
 - Standup pane: click a bullet to edit, × drops it, press on one and release on another to move it, ✦ asks
   Claude to change one bullet, the box below changes the whole draft, Undo (10 steps).
 - Keys: ⌘⌥1 Terminals, ⌘⌥2 Board, ⌘⌥I Inbox, ⌘⌥L Linear, ⌘⌥J Jira, ⌘⌥T Tasks. Clicking an open panel's button hides it;
@@ -80,6 +85,13 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
   terminal that runs `git-wta --setup <checkout>`, when `git-wta` is installed and the repo has `.worktreeinclude`
   or `.agents`/`.cursor` `worktrees.json`. A `cc-setup-done` file in the checkout's git folder makes it once; Start
   from issue writes it for the checkouts it set up itself.
+- `mods/cc-status/start.js`, every 2 s: Start from issue's jobs (`cc.start.jobs` in shared state), one at a time: the
+  checkout, `git-wta --setup` unless it is skipped, the `cc-setup-done` marker, then `space.new {focus: false}` and the
+  Move to In Progress request, with a toast at the end. They run here because a dialog's own tasks are cancelled when
+  it closes (`cx.spawn`'s owner is the copy, and even `{ owner: null }` leaves its host calls tied to it), and the job
+  is only taken off the queue when it is done: a copy that goes away mid-job (a layout switch) has it picked up again,
+  waiting for the `git-wta --setup` that copy left running (`ps`) rather than running a second one in the same checkout.
+  A job that waited an hour for cc-status (Start in a layout without it) is dropped with a toast.
 - Dialogs and panes: `cc-start`, `cc-handoff`, `cc-settings` (overlays), `cc-standup` (`pane.split {mod}`).
 - `mods/cc-tasks/cc-task.mjs` (Node), run by the Tasks panel: `notes` (creates the notes file and the tab's section
   for Open notes), `summarize` (finds the tab's agent's transcript: Claude Code by `~/.claude/sessions/<pid>.json`,
@@ -93,6 +105,10 @@ agents on them; a summary of each task; a Board of all work; and a standup draft
 - Herdr's `fs/promises` has no `rename`, and reads only inside HOME: write state files directly, keep them under
   the app home.
 - `setShared` works only inside a `cx.spawn` task (or a handler), not in a bare promise callback: it fails silently.
+- A dialog's tasks die with it, `{ owner: null }` or not: its `exec` calls stop settling once the copy closes. Work that
+  must outlive the dialog (a worktree, its setup, the space) runs in a mounted mod, asked through shared state
+  (`cc.start.jobs`) — and is taken off that queue only when done, so a mod copy that goes away mid-job leaves it for
+  the next one.
 - Publishing shared state: spread the previous value first and the fresh fields last, or stale values win.
 - Gate paid schedules on an in-memory "started" time as well as saved state, or a failed save re-runs every minute.
 - The first tick must wait for saved state to load, or a reload looks like "never ran".

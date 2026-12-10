@@ -7,7 +7,7 @@
 import { spaces, panes, exec, hc, run, appHome, readTextFile, home } from "herdr";
 
 export const SETUP_DONE = "cc-setup-done";
-const START_PENDING = "cc-start-setup-pending";
+export const START_PENDING = "cc-start-setup-pending";
 const FRESH_MS = 10 * 60_000;
 const SETUP_FILES = [".worktreeinclude", ".agents/worktrees.json", ".cursor/worktrees.json"];
 
