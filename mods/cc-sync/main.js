@@ -3,7 +3,7 @@
 // the repos behind the open terminals to "cc.repos". It also runs Start's jobs and sets up new worktrees.
 
 import { View, div } from "gpui-kit";
-import { spaces, panes, theme, run, exec, shared, setShared, home, appHome, notify, nextCommand, checking, watchFolder } from "herdr";
+import { spaces, panes, terminals, theme, run, exec, shared, setShared, home, appHome, notify, nextCommand, checking, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 import { openIssues, moveToStarted as linearMove } from "./linear.js";
 import { sprintIssues, moveToStarted as jiraMove } from "./jira.js";
@@ -12,10 +12,11 @@ import { withDefaults, loadSettings } from "./settings.js";
 import { repoOf, remotesOf } from "./git.js";
 import { WorktreeSetup } from "./setup.js";
 import { StartJobs } from "./start.js";
+import { CreateJobs } from "./create.js";
 
 const SOURCES = {
   linear: { ready: (s) => Boolean(s.linear.apiKey), read: async (s) => ({ issues: await openIssues(s.linear.apiKey) }) },
-  jira: { ready: (s) => Boolean(s.jira.site && s.jira.email && s.jira.apiToken), read: async (s) => ({ issues: await sprintIssues(s.jira) }) },
+  jira: { ready: (s) => Boolean(s.jira.site && s.jira.email && s.jira.apiToken), read: async (s, _branches, linked) => ({ issues: await sprintIssues(s.jira, linked) }) },
   github: { ready: () => true, read: (s, branches) => github(s.github.reviews, branches) },
 };
 const DEFAULT_BRANCHES = new Set(["main", "master", "develop", "trunk"]);
@@ -37,6 +38,7 @@ export default class Sync extends View {
     this.scanAsked = shared("cc.repos.scan") ?? 0;
     this.setup = new WorktreeSetup();
     this.jobs = new StartJobs();
+    this.creating = new CreateJobs();
     if (checking()) return;
     // Settings first, then the first tick: before they load, every source would look unconfigured.
     cx.spawn(async (cx) => {
@@ -57,6 +59,7 @@ export default class Sync extends View {
     cx.timer.every(2000, (cx) => {
       if (!this.loaded) return;
       this.jobs.check(cx, this);
+      if (!this.settings.demo) this.creating.check(cx, this);
       if (!this.settings.demo) this.setup.check(cx, (this.settings.worktree.setup ?? "").trim());
     });
     // The palette's entries, and the Tasks header's buttons.
@@ -77,7 +80,7 @@ export default class Sync extends View {
     const { settings, error } = await loadSettings(this.settingsPath);
     if (settings) this.settings = settings;
     const s = this.settings;
-    const next = { file: this.settingsPath, error, demo: Boolean(s.demo), notes: s.notes, worktree: s.worktree, ignore: s.ignore, models: s.models,
+    const next = { file: this.settingsPath, error, demo: Boolean(s.demo), notes: s.notes, worktree: s.worktree, ignore: s.ignore, models: s.models, create: s.create, ai: s.ai,
       ...Object.fromEntries(Object.entries(SOURCES).map(([name, src]) => [name, { enabled: s[name].enabled !== false, ready: Boolean(src.ready(s)), everyMin: s[name].everyMin }])) };
     if (!same(next, shared("cc.settings"))) setShared("cc.settings", next);
   }
@@ -116,7 +119,8 @@ export default class Sync extends View {
         if (cfg.enabled === false || !SOURCES[name].ready(this.settings)) { if (Object.keys(state).length) setShared(`cc.${name}`, {}); continue; }
         // A read that failed is tried again a minute later, not an interval later; so is GitHub once a terminal is
         // on a branch it hasn't been asked about.
-        const soon = state.error || (name === "github" && JSON.stringify(this.branches()) !== this.askedBranches);
+        const soon = state.error || (name === "github" && JSON.stringify(this.branches()) !== this.askedBranches)
+          || (name === "jira" && JSON.stringify(this.linked()) !== this.askedLinked);
         const wait = soon ? 60_000 : cfg.everyMin * 60_000;
         if (now - Math.max(soon ? 0 : state.at ?? 0, this.started[name] ?? 0) >= wait) this.fetch(cx, name);
       }
@@ -134,17 +138,23 @@ export default class Sync extends View {
     this.busy[name] = true;
     this.started[name] = Date.now();
     cx.spawn(async (cx) => {
-      const key = `cc.${name}`, prev = shared(key) ?? {}, branches = this.branches();
+      const key = `cc.${name}`, prev = shared(key) ?? {}, branches = this.branches(), linked = this.linked();
       setShared(key, { ...prev, running: true });
       // A failed read keeps the last good list: tasks stay linked to their agents meanwhile.
       try {
-        setShared(key, { ...(await SOURCES[name].read(this.settings, branches)), at: Date.now(), running: false, error: null });
+        setShared(key, { ...(await SOURCES[name].read(this.settings, branches, linked)), at: Date.now(), running: false, error: null });
         if (name === "github") this.askedBranches = JSON.stringify(branches);
+        if (name === "jira") this.askedLinked = JSON.stringify(linked);
       }
       catch (e) { setShared(key, { ...prev, running: false, error: String(e?.message ?? e).slice(0, 160), failedAt: Date.now() }); }
       this.busy[name] = false;
       cx.notify();
     });
+  }
+
+  // The Jira keys agents are linked to by hand (their terminals' `cc.task` label): read with the sprint, in it or not.
+  linked() {
+    return [...new Set(terminals().map((x) => String(x.labels?.["cc.task"] ?? "").trim().toUpperCase()).filter((key) => /^[A-Z][A-Z0-9_]*-\d+$/.test(key)))].sort();
   }
 
   // Every feature branch checked out in a terminal, once per GitHub repo its PR could be in.

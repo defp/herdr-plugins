@@ -5,10 +5,10 @@
 // cc-sync fetches; this reads shared state and Herdr's live data. With props { button: true } it is the Tasks button
 // at the end of the tab row instead; with props { menu: {…} } a task's popup menu (its Move button, or a right
 // click on it); with props { link: {…} } or { parent: {…} } the popup that links an agent to a task, or gives a
-// task a parent.
+// task a parent; with props { create: {…} } the dialog that makes a ticket for an agent that has none.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import { spaces, panes, agents, terminals, machines, focused, shared, setShared, theme, run, exec, hc, readTextFile, watchFolder, openOverlay, closeOverlay, appHome, props, layout, nextCommand } from "herdr";
 import { STAGES, MANUAL, FILTERS, buildTasks, sourceOf, label } from "./tasks.js";
 
@@ -84,6 +84,14 @@ function setParent(key, parent, live) {
 // of: { key, title, current }, the task and its parent's key now ("" for none).
 const parentOf = (of) => openOverlay({ mod: "cc-tasks", kind: "popup", width: 360, height: 330, props: { parent: of } });
 
+// A ticket for a task that is only an agent: drafted from that agent's transcript, made by cc-sync.
+const createFor = (task) => {
+  const agent = task.notes?.agent ?? task.agents[0];
+  return { address: agent.address, name: agent.label, app: agent.app, cwd: agent.cwd, title: task.title, root: task.notes?.root ?? null, key: task.notes?.key ?? null };
+};
+const createTicket = (create) => openOverlay({ mod: "cc-tasks", kind: "dialog", width: 640, props: { create } });
+const TYPES = ["Story", "Task", "Bug", "Chore"];
+
 function allTasks() {
   const settings = shared("cc.settings") ?? {};
   const links = Object.fromEntries(terminals().filter((x) => x.labels?.[LINK]).map((x) => [x.address, x.labels[LINK]]));
@@ -94,7 +102,8 @@ function allTasks() {
 
 export default class Tasks extends View {
   init(_props, cx) {
-    this.role = props()?.button ? "button" : props()?.menu ? "menu" : props()?.link || props()?.parent ? "pick" : "panel";
+    this.role = props()?.button ? "button" : props()?.menu ? "menu" : props()?.link || props()?.parent ? "pick" : props()?.create ? "create" : "panel";
+    if (this.role === "create") this.initCreate(cx);
     if (this.role === "pick") {
       this.query = "";
       this.at = 0;
@@ -187,6 +196,110 @@ export default class Tasks extends View {
     run("terminal.open", { argv: ["exec", ...(editor.length ? editor : ["nvim"]), file], folder, place: "tab", name });
   }
 
+  // The Create ticket dialog: where the ticket goes (what settings name, else what was used last, else for Jira the
+  // project most of your sprint is in), and a title and description that are drafted as it opens.
+  initCreate(cx) {
+    const settings = shared("cc.settings") ?? {};
+    let last = {};
+    try { last = JSON.parse(localStorage.getItem("ticket")) ?? {}; } catch {}
+    const projects = {};
+    for (const issue of shared("cc.jira")?.issues ?? []) { const key = issue.identifier.split("-")[0]; projects[key] = (projects[key] ?? 0) + 1; }
+    const usual = Object.entries(projects).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+    this.targets = ["linear", "jira"].filter((name) => settings[name]?.enabled !== false && settings[name]?.ready);
+    this.provider = this.targets.includes(last.provider) ? last.provider : this.targets[0] ?? null;
+    this.team = InputState.new({ placeholder: "ENG", value: settings.create?.linear?.team || last.team || "" });
+    this.project = InputState.new({ placeholder: "SC", value: settings.create?.jira?.project || last.project || usual });
+    this.type = InputState.new({ placeholder: "Task", value: last.type || settings.create?.jira?.type || "Task" });
+    this.heading = InputState.new({ placeholder: "Title" });
+    this.body = TextareaState.new({ rows: 13, placeholder: "Description" });
+    for (const input of [this.team, this.project, this.type, this.heading]) input.on("change", (_e, cx) => cx.notify());
+    this.handle = cx.focus_handle();
+    cx.spawn(async () => setShared("cc.create.meta.request", { at: Date.now(), project: this.project.value().trim().toUpperCase() }));
+    this.draft(cx);
+  }
+
+  // One run over the agent's transcript (cc-task.mjs draft), by the agent and model settings' ai.ticket names. It
+  // fills only what you haven't written yourself.
+  draft(cx) {
+    if (this.drafting) return;
+    const c = props().create;
+    this.drafting = true;
+    this.error = "";
+    cx.spawn(async (cx) => {
+      const r = await exec("node", [SCRIPT(), "draft", JSON.stringify({ agent: c.app, cwd: c.cwd, terminal: c.address, title: c.title, root: c.root, key: c.key, ai: shared("cc.settings")?.ai?.ticket })], { timeout: 240_000 })
+        .catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+      this.drafting = false;
+      let made = null;
+      try { made = r.code === 0 ? JSON.parse(r.stdout.trim().split("\n").pop()) : null; } catch {}
+      if (!made) this.error = (r.stderr || r.stdout || "The draft failed").trim().split("\n").pop();
+      else {
+        if (!this.heading.value().trim()) this.heading.set_value(made.title);
+        if (!this.body.value().trim()) this.body.set_value(made.description);
+      }
+      cx.notify();
+    });
+  }
+
+  ticket() {
+    const jira = this.provider === "jira";
+    return { provider: this.provider, title: this.heading.value().trim(), description: this.body.value().trim(),
+      ...(jira ? { project: this.project.value().trim().toUpperCase(), type: this.type.value().trim() } : { team: this.team.value().trim().toUpperCase() }) };
+  }
+
+  // Creating is cc-sync's: it has the tokens. The dialog stays until it says how it went, so a refusal keeps your text.
+  send() {
+    const ticket = this.ticket(), id = `${Date.now()}`;
+    localStorage.setItem("ticket", JSON.stringify({ provider: ticket.provider, team: this.team.value().trim(), project: this.project.value().trim(), type: this.type.value().trim() }));
+    setShared("cc.create.jobs", [...(shared("cc.create.jobs") ?? []), { id, at: Date.now(), address: props().create.address, ...ticket }]);
+    this.sent = id;
+    this.error = "";
+  }
+
+  creator(t) {
+    const c = props().create, meta = shared("cc.create.meta") ?? {}, ticket = this.ticket(), jira = this.provider === "jira";
+    const result = shared("cc.create.result");
+    if (this.sent && result?.id === this.sent) {
+      if (result.ok) { closeOverlay(props().overlay); return div(); }
+      this.error = result.error;
+      this.sent = null;
+    }
+    const ready = Boolean(this.provider && ticket.title && (jira ? ticket.project && ticket.type : ticket.team)) && !this.sent;
+    const label = (text) => div().flex_none().text_size(12).text_color(t.muted).child(text);
+    const field = (state, width) => Input.new(state).h(30).px(9).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5)
+      .when(Boolean(width), (el) => el.w(width).flex_none()).when(!width, (el) => el.flex_1());
+    const chip = (id, text, on, pick) => div().id(id).flex_none().px(8).py(4).rounded(6).border_1().text_size(12).cursor_pointer()
+      .border_color(on ? t.accent : t.border).text_color(on ? t.accent : t.muted).hover((st) => st.bg(t.hover)).on_click((_e, cx) => { pick(); cx.notify(); }).child(text);
+    const button = (id, text, primary, action, enabled = true) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).opacity(enabled ? 1 : 0.5)
+      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
+      .hover((st) => st.opacity(enabled ? 0.88 : 0.5)).on_click((_e, cx) => { if (enabled) { action(cx); cx.notify(); } }).child(text);
+    const types = jira && meta.jira?.project === ticket.project ? TYPES.filter((name) => meta.jira.types?.includes(name)) : [];
+
+    return v_flex().id("cc-create").track_focus(this.handle)
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); } })
+      .w_full().p(20).gap(10).bg(t.popover).text_color(t.foreground).text_size(13)
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().child(`Create a ticket for ${c.name}`))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child("Esc")))
+      .when(!this.targets.length, (el) => el.child(div().text_color(t.muted).child("Linear and Jira are off or have no token: add one in settings to create tickets there.")))
+      .when(this.targets.length > 0, (el) => el
+        .child(h_flex().gap(8).items_center().flex_wrap()
+          .children(this.targets.map((name) => chip(`to-${name}`, SOURCE[name], this.provider === name, () => { this.provider = name; })))
+          .when(!jira, (el) => el.child(label("Team")).child(field(this.team, 90))
+            .children((meta.linear?.teams ?? []).slice(0, 6).map((team) => chip(`team-${team.key}`, team.key, ticket.team === team.key, () => this.team.set_value(team.key)))))
+          .when(jira, (el) => el.child(label("Project")).child(field(this.project, 80)).child(label("Type")).child(field(this.type, 110))
+            .children(types.map((name) => chip(`type-${name}`, name, ticket.type === name, () => this.type.set_value(name))))))
+        .child(h_flex().child(field(this.heading)))
+        .child(div().h(270).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background).child(Textarea.new(this.body).size_full().text_size(12.5)))
+        .child(h_flex().gap(8).items_center()
+          .child(div().flex_1().min_w(0).text_size(11.5).text_color(this.error ? t.blocked : t.dim).child(
+            this.sent ? "Creating…" : this.drafting ? "Drafting from the agent's transcript…" : this.error
+              || `It is assigned to you, and ${c.name} is linked to it. Nothing is sent until you press Create.`))
+          .child(button("cc-redraft", "Draft again", false, (cx) => { this.heading.set_value(""); this.body.set_value(""); this.draft(cx); }, !this.drafting && !this.sent))
+          .child(button("cc-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
+          .child(button("cc-create-go", `Create in ${SOURCE[this.provider] ?? "…"}`, true, () => this.send(), ready))));
+  }
+
   // What the popup offers, narrowed by what is typed. For an agent: its branch's task again, no task, or any issue
   // or PR; `value` is what the label is set to. For a task: no parent, or any other task that is nobody's child;
   // `value` is the parent's key.
@@ -256,7 +369,10 @@ export default class Tasks extends View {
       row("start", svg(ICON("plus")).size(13).text_color(t.muted), m.agents ? "Start another…" : "Start work…",
         () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item: m.item } })),
       row("browse", svg("mods/cc-tasks/open.svg").size(13).text_color(t.muted), `Open in ${SOURCE[m.item.provider]}`, () => exec("open", [m.item.url])),
-    ] : m.agent ? [row("link", svg(ICON("git-branch")).size(13).text_color(t.muted), "Link to a task…", () => linkTo(m.agent))] : [];
+    ] : m.agent ? [
+      row("link", svg(ICON("git-branch")).size(13).text_color(t.muted), "Link to a task…", () => linkTo(m.agent)),
+      row("create", svg(ICON("square-pen")).size(13).text_color(t.muted), "Create a ticket…", () => createTicket(m.create)),
+    ] : [];
     if (m.parent) actions.push(row("parent", svg(ICON("layers")).size(13).text_color(t.muted), m.parent.current ? "Change parent…" : "Set parent…", () => parentOf(m.parent)));
     const stages = !m.movable ? [] : STAGES.filter(([id]) => MANUAL.includes(id))
       .map(([id, name]) => row(`move-${id}`, div().size(8).rounded(4).bg(t[STAGE_TONE[id]]), name, () => setStage(m.key, id), id === m.stage));
@@ -280,6 +396,7 @@ export default class Tasks extends View {
     if (this.role === "button") return this.button(t);
     if (this.role === "menu") return this.menu(t);
     if (this.role === "pick") return this.picker(t);
+    if (this.role === "create") return this.creator(t);
     const settings = shared("cc.settings") ?? {};
     const sources = ["linear", "jira", "github"].map((name) => ({ name, ...(settings[name] ?? {}), ...(shared(`cc.${name}`) ?? {}) }));
     const tasks = allTasks();
@@ -372,10 +489,10 @@ export default class Tasks extends View {
         const movable = Boolean(task.movable), about = stagesOnly ? null : item, agent = stagesOnly || item ? null : first;
         // A task with children of its own can't be given a parent: two levels at most.
         const parent = stagesOnly || kids ? null : { key: task.key, title: task.title, current: task.parent?.key ?? "" };
-        const above = (about ? 2 : agent ? 1 : 0) + (parent ? 1 : 0), rows = above + (movable ? 3 : 0);
+        const above = (about || agent ? 2 : 0) + (parent ? 1 : 0), rows = above + (movable ? 3 : 0);
         if (rows) openOverlay({ mod: "cc-tasks", kind: "popup", width: 190, height: rows * 30 + 10 + (above && movable ? 9 : 0),
           props: { menu: { key: task.key, stage: task.stage, movable, item: about, agents: task.agents.length, parent,
-            agent: agent && { address: agent.address, label: agent.label, link: agent.link } } } });
+            agent: agent && { address: agent.address, label: agent.label, link: agent.link }, create: agent && createFor(task) } } });
       };
       // Under the pointer, a task that can be moved by hand gets Move, one to do Start.
       const act = starting.has(task.key) ? ["starting…", null]
@@ -491,6 +608,7 @@ export default class Tasks extends View {
     // With one agent, linking it to a task is offered in the heading; with several, by a right click on one.
     const start = [
       ...(task.agents.length === 1 ? [action("link", "Link to task…", () => linkTo(task.agents[0]))] : []),
+      ...(!item && task.agents.length ? [action("create", "Create ticket…", () => createTicket(createFor(task)))] : []),
       ...(!item ? [] : [ui.starting.has(task.key) ? action("starting", "starting…", null)
         : action("start", task.agents.length ? "Start another" : "Start work", () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item } }))]),
     ];
@@ -566,7 +684,7 @@ export default class Tasks extends View {
       .child(section("summary", s ? `Summary · ${ago(s.updatedAt)}` : "Summary", null,
         n ? [action("sum", busy === "summarize" ? "Summarizing…" : "Summarize", busy || !canRead ? null
           : (cx) => this.script(cx, n, "summarize", { root: n.root, key: n.key, file: n.file, section: n.section, title: task.title, branch: n.agent.branch,
-            agent: n.agent.app, cwd: n.agent.cwd, terminal: n.agent.address }, 240_000)),
+            agent: n.agent.app, cwd: n.agent.cwd, terminal: n.agent.address, ai: shared("cc.settings")?.ai?.summary }, 240_000)),
           ...(s ? [action("clear", "Clear", busy ? null : (cx) => this.script(cx, n, "clear", { root: n.root, key: n.key }))] : [])] : [],
         [
           ...(said ? [div().text_size(11.5).text_color(said.error ? t.blocked : t.dim).child(said.text)] : []),

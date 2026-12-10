@@ -101,8 +101,17 @@ function shape(cfg, issue) {
 }
 
 // openSprints() errors on boards without sprints; that error is surfaced rather than hidden as an empty sprint.
-export async function sprintIssues(cfg) {
-  const jql = (cfg?.jql ?? "").trim() || JIRA_JQL;
+// `linked` are keys agents are linked to by hand (a ticket made for one, say): they are read too, sprint or not. A
+// key Jira doesn't know fails the whole search, so that one is tried again without them.
+export async function sprintIssues(cfg, linked = []) {
+  const base = (cfg?.jql ?? "").trim() || JIRA_JQL;
+  if (!linked.length) return search(cfg, base);
+  const [, filter, order = ""] = base.match(/^(.*?)(\s+order\s+by\s+.*)?$/is);
+  try { return await search(cfg, `(${filter}) OR key in (${linked.join(", ")})${order}`); }
+  catch (e) { if (e.notConfigured) throw e; return search(cfg, base); }
+}
+
+async function search(cfg, jql) {
   const issues = [];
   let token = null;
   for (let page = 0; page < 5; page++) {
@@ -156,4 +165,42 @@ export async function moveToStarted(cfg, key) {
   if (!target) throw new Error("no transition to a started status");
   await call(cfg, `/rest/api/3/issue/${id}/transitions`, { method: "POST", body: JSON.stringify({ transition: { id: target.id } }) });
   return target.to?.name ?? target.name ?? "In Progress";
+}
+
+// Markdown as far as a ticket needs it, in Jira's document format: headings, bullet and numbered lists, paragraphs.
+// Emphasis and code marks are dropped, their text kept.
+export function toAdf(markdown) {
+  const text = (s) => [{ type: "text", text: s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1") }];
+  const paragraph = (s) => ({ type: "paragraph", content: text(s) });
+  const content = [];
+  let list = null, para = [];
+  const flush = () => { if (para.length) content.push(paragraph(para.join(" "))); para = []; list = null; };
+  for (const raw of String(markdown ?? "").split("\n")) {
+    const line = raw.trim();
+    const heading = line.match(/^(#{1,6})\s+(.*)$/), bullet = line.match(/^[-*]\s+(.*)$/), numbered = line.match(/^\d+[.)]\s+(.*)$/);
+    if (!line) flush();
+    else if (heading) { flush(); content.push({ type: "heading", attrs: { level: heading[1].length }, content: text(heading[2]) }); }
+    else if (bullet || numbered) {
+      const type = bullet ? "bulletList" : "orderedList";
+      if (para.length || list?.type !== type) { flush(); content.push(list = { type, content: [] }); }
+      list.content.push({ type: "listItem", content: [paragraph((bullet ?? numbered)[1])] });
+    } else { if (list) flush(); para.push(line); }
+  }
+  flush();
+  return { type: "doc", version: 1, content };
+}
+
+// The issue types a project takes for a new issue (not sub-tasks), for the Create ticket dialog.
+export async function issueTypes(cfg, project) {
+  const data = await call(cfg, `/rest/api/3/issue/createmeta/${encodeURIComponent(project)}/issuetypes`);
+  return (data.issueTypes ?? data.values ?? []).filter((t) => !t.subtask).map((t) => t.name);
+}
+
+// A new issue, assigned to you.
+export async function createIssue(cfg, { project, type, title, description }) {
+  const me = await call(cfg, "/rest/api/3/myself");
+  const out = await call(cfg, "/rest/api/3/issue", { method: "POST", body: JSON.stringify({ fields: {
+    project: { key: project }, issuetype: { name: type }, summary: title, description: toAdf(description), assignee: { accountId: me.accountId } } }) });
+  if (!out.key) throw new Error("Jira didn't create the issue");
+  return { identifier: out.key, url: `${siteUrl(cfg.site)}/browse/${out.key}` };
 }

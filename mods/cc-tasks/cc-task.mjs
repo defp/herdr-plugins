@@ -8,6 +8,10 @@
 //   cc-task.mjs summarize <json>  summarize the tab's agent from its own transcript (Claude Code, pi):
 //                                 {root, key, file, section, title, branch, agent, cwd, terminal}
 //   cc-task.mjs clear <json>      delete the stored summary and its error: {root, key}
+//   cc-task.mjs draft <json>      draft a ticket (title, description) for an agent's work from its transcript, and
+//                                 print it as JSON: {agent, cwd, terminal, title, root?, key?}
+//   cc-task.mjs prompt <json>     write an agent's first message from an issue, and print it as JSON: {title, issue}
+// summarize, draft and prompt take `ai`: {agent, model, effort}, which program writes it and how (settings' `ai`).
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -188,6 +192,34 @@ function digest(messages) {
   return { text, edits: [...edits], plans: [...plans] };
 }
 
+// One run, without tools, of the agent settings name for a job, answering in `schema`. ai: { agent: "claude" | "pi" |
+// "opencode", model, effort }; nothing set is Claude Code with Haiku. Claude Code is held to the schema; pi and
+// OpenCode are asked for JSON, and their answer is read for it. Returns { out } or { why, raw }.
+function ask(ai, prompt, schema) {
+  const agent = String(ai?.agent || "claude").toLowerCase().replace(/[^a-z]/g, ""), model = String(ai?.model ?? "").trim(), effort = String(ai?.effort ?? "").trim();
+  const cwd = join(APP, "data", "cc-claude");
+  mkdirSync(cwd, { recursive: true });
+  const run = (cmd, args) => spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: 180_000, env: process.env, maxBuffer: 16 << 20 });
+  if (agent === "claude" || agent === "claudecode") {
+    // A bigger model than the default costs more for the same job.
+    const r = run(CLAUDE, ["-p", prompt, "--model", model || MODEL, ...(effort ? ["--effort", effort] : []), "--tools", "", "--output-format", "json",
+      "--json-schema", schema, "--no-session-persistence", "--max-budget-usd", model && model !== MODEL ? "2" : "0.3"]);
+    let reply = null;
+    try { reply = JSON.parse(r.stdout); } catch { /* reported below */ }
+    if (reply?.structured_output) return { out: reply.structured_output };
+    return { why: (reply?.result || r.error?.message || r.stderr || "no answer").trim().split("\n")[0].slice(0, 200), raw: `${r.status}\n${r.stdout}\n${r.stderr}` };
+  }
+  const asked = `${prompt}\n\nAnswer with one JSON object and nothing else, matching this JSON schema:\n${schema}`;
+  const args = agent === "pi" ? ["-p", "--no-session", "--no-tools", ...(model ? ["--model", model] : []), ...(effort ? ["--thinking", effort] : []), asked]
+    : agent === "opencode" ? ["run", "--archived", ...(model ? ["--model", effort ? `${model}#${effort}` : model] : []), asked]
+    : null;
+  if (!args) return { why: `settings' ai names the agent "${ai.agent}": it can be claude, pi or opencode.`, raw: "" };
+  const r = run(agent, args);
+  const text = r.stdout ?? "", from = text.indexOf("{"), to = text.lastIndexOf("}");
+  try { if (from >= 0 && to > from) return { out: JSON.parse(text.slice(from, to + 1)) }; } catch { /* reported below */ }
+  return { why: (r.error?.message || r.stderr || text || "no answer").trim().split("\n")[0].slice(0, 200), raw: `${r.status}\n${r.stdout}\n${r.stderr}` };
+}
+
 const SCHEMA = JSON.stringify({
   type: "object", required: ["goal", "steps", "decisions", "notDone"],
   properties: {
@@ -241,23 +273,65 @@ function summarize(arg) {
       `\nPlan files written: ${work.plans.join(", ") || "none"}`,
       `\n${name} transcript${from ? " since the last summary" : ""}:\n${work.text || "(nothing yet)"}`,
     ].join("\n");
-    const cwd = join(APP, "data", "cc-claude");
-    mkdirSync(cwd, { recursive: true });
-    const r = spawnSync(CLAUDE, ["-p", prompt, "--model", MODEL, "--tools", "", "--output-format", "json",
-      "--json-schema", SCHEMA, "--no-session-persistence", "--max-budget-usd", "0.3"], { cwd, encoding: "utf8", timeout: 180_000, env: process.env });
-    let reply = null;
-    try { reply = JSON.parse(r.stdout); } catch { /* reported below */ }
-    const s = reply?.structured_output;
-    if (!s) {
-      writeAtomic(join(dir, ".summary", `${t.key}.error`), `${r.status}\n${r.stdout}\n${r.stderr}`);
-      const why = (reply?.result || r.error?.message || r.stderr || "no answer").trim().split("\n")[0];
-      throw new Error(`The summary run failed: ${why.slice(0, 200)}`);
+    const { out: s, why, raw } = ask(t.ai, prompt, SCHEMA);
+    if (!s?.goal) {
+      writeAtomic(join(dir, ".summary", `${t.key}.error`), raw ?? "");
+      throw new Error(`The summary run failed: ${why ?? "the answer had no goal"}`);
     }
     writeAtomic(out, JSON.stringify({ ...s, title: t.title, notes: notesFile, section: t.section, branch: t.branch,
       agent: name, transcript, cursor: lines, runs: (prev?.runs ?? 0) + 1, updatedAt: Date.now() }, null, 2));
   } finally {
     rmSync(lock, { force: true });
   }
+}
+
+const TICKET = JSON.stringify({
+  type: "object", required: ["title", "description"],
+  properties: { title: { type: "string" }, description: { type: "string" } },
+});
+
+// A ticket for work that has none, drafted from the agent's transcript (and the task's summary, when there is one).
+// Nothing is written or sent anywhere: the Create ticket dialog shows the draft for you to change.
+function draft(arg) {
+  const t = JSON.parse(arg);
+  const [name, find] = AGENTS[t.agent] ?? [];
+  if (!find) throw new Error(`A draft can't be written from ${t.agent ? `${t.agent}'s` : "this agent's"} transcript yet: Claude Code and pi only.`);
+  const transcript = find(t.cwd, t.terminal);
+  if (!transcript) throw new Error(`No ${name} transcript found for ${t.cwd}.`);
+  const work = digest(readTranscript(transcript).messages);
+  if (!work.text) throw new Error(`The ${name} transcript has nothing to go by yet.`);
+  const summary = t.root && t.key ? readJson(join(t.root, ".agents", "tasks", ".summary", `${t.key}.json`)) : null;
+  const prompt = [
+    "Write a ticket for work a developer is doing with an AI coding agent, from the agent's transcript. A product manager will read it.",
+    "- title: one line of at most 80 characters that says the outcome. No ticket key, no trailing period.",
+    "- description: Markdown with exactly these sections, each a '## ' heading:",
+    "  '## Why it matters': who is affected and how, and why now. Two to four sentences.",
+    "  '## What changes': the approach, as three to six bullets.",
+    "  '## Done when': criteria someone can test, as bullets.",
+    "Plain words, no jargon the transcript doesn't use. Say only what the transcript supports; leave out what it doesn't tell you rather than guess.",
+    `\nWhat the session is called: ${t.title || "(nothing)"}`,
+    `\nSummary kept of the work:\n${summary ? JSON.stringify({ goal: summary.goal, steps: summary.steps, decisions: summary.decisions, notDone: summary.notDone }) : "(none)"}`,
+    `\nFiles edited: ${work.edits.slice(0, 30).join(", ") || "none"}`,
+    `\n${name} transcript:\n${work.text}`,
+  ].join("\n");
+  const { out, why } = ask(t.ai, prompt, TICKET);
+  if (!out?.title) throw new Error(`The draft run failed: ${why ?? "the answer had no title"}`);
+  console.log(JSON.stringify({ title: String(out.title).trim(), description: String(out.description ?? "").trim() }));
+}
+
+// An agent's first message, written from the issue it is started on (its description and comments, as Start read
+// them) rather than the issue pasted as it is.
+function firstPrompt(arg) {
+  const t = JSON.parse(arg);
+  const prompt = [
+    "Write the first message for an AI coding agent that is about to work on the issue below, in the developer's checkout of the code.",
+    "Say what to achieve and why, what is already known or decided, the constraints, how to tell it is done, and anything it should ask or find out before changing code.",
+    "Keep every fact the issue gives (names, numbers, links, quoted text); don't add any it doesn't. Plain Markdown, no greeting, at most 400 words.",
+    `\nIssue: ${t.title}\n\n${String(t.issue ?? "").slice(0, 40_000)}`,
+  ].join("\n");
+  const { out, why } = ask(t.ai, prompt, JSON.stringify({ type: "object", required: ["prompt"], properties: { prompt: { type: "string" } } }));
+  if (!out?.prompt) throw new Error(`The prompt run failed: ${why ?? "the answer had no prompt"}`);
+  console.log(JSON.stringify({ prompt: String(out.prompt).trim() }));
 }
 
 function clear(arg) {
@@ -272,7 +346,9 @@ try {
   if (cmd === "notes") console.log(ensureNotes(JSON.parse(arg)));
   else if (cmd === "summarize") summarize(arg);
   else if (cmd === "clear") clear(arg);
-  else console.log("usage: cc-task.mjs notes <json> | summarize <json> | clear <json>");
+  else if (cmd === "draft") draft(arg);
+  else if (cmd === "prompt") firstPrompt(arg);
+  else console.log("usage: cc-task.mjs notes <json> | summarize <json> | clear <json> | draft <json> | prompt <json>");
 } catch (e) {
   console.error(e.message);
   process.exitCode = 1;

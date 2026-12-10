@@ -2,7 +2,7 @@
 // this makes the checkout, reads the whole issue and opens the space. It runs here because a dialog's own tasks stop
 // when it closes. The worktree's setup command runs in the new terminal, ahead of the agent, so its output is on screen.
 
-import { exec, run, spaces, shared, setShared, notify } from "herdr";
+import { exec, run, spaces, shared, setShared, appHome, notify } from "herdr";
 import { SETUP_DONE, ok, tilde, repoOf, remotesOf, worktreesRoot, setupArgv } from "./git.js";
 import { copyText } from "./clipboard.js";
 import { fullIssue as linearIssue } from "./linear.js";
@@ -68,6 +68,16 @@ async function firstMessage(item, settings) {
       start && `All that is copied here is the start of its description:\n\n${start}…`, tail].filter(Boolean).join("\n\n");
   }
   const said = full.comments.map((c) => `${c.author?.name || "Someone"}, ${String(c.createdAt).slice(0, 10)}:\n${String(c.body ?? "").trim()}`).join("\n\n");
+  // With settings' ai.prompt naming an agent, that agent writes the message from the issue (cc-tasks' cc-task.mjs
+  // prompt); if that fails, the issue goes as it is.
+  const ai = settings.ai?.prompt;
+  if (ai?.agent && !settings.demo) {
+    const issue = [full.description.trim(), said && `Comments, oldest first:\n\n${said}`].filter(Boolean).join("\n\n");
+    const r = await exec("node", [`${appHome()}/mods/cc-tasks/cc-task.mjs`, "prompt", JSON.stringify({ ai, title: `${item.identifier}: ${item.title}`, issue })], { timeout: 240_000 }).catch(() => null);
+    let written = null;
+    try { written = r?.code === 0 ? JSON.parse(r.stdout.trim().split("\n").pop()).prompt : null; } catch {}
+    if (written) return [head, written, `This was written from the issue in ${source} when this started. Read the issue there yourself if you can, for its images, attachments and anything added since.`, tail].join("\n\n");
+  }
   return [head, full.description.trim(), said && `Comments, oldest first:\n\n${said}`, full.partial && "Some comments may be missing here.",
     `The description and comments above were copied from ${source} when this started. Before planning, read the issue in ${source} yourself if you can, for its images, attachments and anything added since.`,
     tail].filter(Boolean).join("\n\n");

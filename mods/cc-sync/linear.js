@@ -93,3 +93,20 @@ export async function moveToStarted(key, id) {
   if (!out.issueUpdate?.success) throw new Error("Linear didn't apply the change");
   return target.name;
 }
+
+// The teams a new issue can go to, for the Create ticket dialog.
+export async function teams(key) {
+  const data = await gql(key, "query { teams { nodes { key name } } }");
+  return (data.teams?.nodes ?? []).map((t) => ({ key: t.key, name: t.name }));
+}
+
+// A new issue in that team (by its key, as in ENG-12), assigned to you so it shows among your issues.
+export async function createIssue(key, { team, title, description }) {
+  const data = await gql(key, `query($team: String!) { viewer { id } teams(filter: { key: { eq: $team } }) { nodes { id } } }`, { team });
+  const teamId = data.teams?.nodes?.[0]?.id;
+  if (!teamId) throw new Error(`Linear has no team with the key ${team}`);
+  const out = await gql(key, `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { identifier url } } }`,
+    { input: { teamId, title, description, assigneeId: data.viewer?.id } });
+  if (!out.issueCreate?.success || !out.issueCreate.issue) throw new Error("Linear didn't create the issue");
+  return out.issueCreate.issue;
+}
