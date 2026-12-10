@@ -2,7 +2,7 @@
 // props: { issue, overlay }
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, TextareaState, Textarea, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, Scrollbar } from "gpui-base";
 import { spaces, panes, props, theme, run, exec, knownAgents, closeOverlay, shared, setShared, pickFolder, home } from "herdr";
 import { fetchIssue, providerName } from "./api.js";
 
@@ -18,6 +18,9 @@ function suggest(issue, repos) {
   return repos.filter((r) => r.name.length >= 4 && text.includes(` ${r.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `))
     .sort((a, b) => b.name.length - a.name.length)[0] ?? null;
 }
+
+const MESSAGE_ROWS = 7;
+const MESSAGE_H = 160;
 
 const MODES = [
   { id: "plan", label: "Plan mode" },
@@ -62,7 +65,7 @@ export default class Start extends View {
     this.repos = [];
     this.repo = null;
     this.agents = [{ key: "claude", name: "Claude Code", run: ["claude"] }, { key: "shell", name: "Shell", run: null }];
-    this.message = TextareaState.new({ rows: 7 });
+    this.message = TextareaState.new({ rows: MESSAGE_ROWS });
     this.query = "";
     this.filter = InputState.new({ placeholder: "Filter repos" });
     this.filter.on("change", (_e, cx) => { this.query = this.filter.value().trim().toLowerCase(); cx.notify(); });
@@ -234,16 +237,19 @@ export default class Start extends View {
         .child(Input.new(this.filter).flex_1().h(30).px(9).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5))
         .child(div().id("repo-other").flex_none().text_size(12).text_color(t.muted).cursor_pointer()
           .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.pickRepo(cx)).child("Other repo…")))
-      .child(v_flex().id("repo-list").mt(6).h(150).overflow_y_scrollbar().rounded(7).border_1().border_color(t.border)
+      // overflow_y_scrollbar() would wrap the list and clip its border, so the frame and the scrolling list are separate.
+      .child(div().mt(8).h(150).flex_none().relative().rounded(8).border_1().border_color(t.border).bg(t.background).overflow_hidden()
+        .child(v_flex().id("repo-list").absolute().inset_0().overflow_y_scroll().p(4).gap(1)
         .children(this.repos.filter((r) => !this.query || r.name.toLowerCase().includes(this.query) || r.root.toLowerCase().includes(this.query)).map((r, n) =>
-          h_flex().id(`repo-${n}`).px(10).py(5).gap(8).items_center().cursor_pointer()
+          h_flex().id(`repo-${n}`).flex_none().h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer()
             .bg(this.repo === r ? t.selected : t.background).hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => { this.repo = r; cx.notify(); })
             .child(div().flex_none().text_size(12.5).text_color(this.repo === r ? t.foreground : t.muted).child(r.name))
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(tilde(r.root)))
             .when(Boolean(r.space), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.done).child("open")))
             .when(this.suggested === r, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.accent).child("suggested"))))))
-      .child(h_flex().pt(6).gap(6).items_center().text_size(11.5).text_color(t.dim)
+        .child(Scrollbar.vertical("repo-list").absolute().inset_0()))
+      .child(h_flex().pt(8).gap(6).items_center().text_size(11.5).text_color(t.dim)
         .when(!this.editingRoots, (el) => el
           .child(div().flex_1().min_w(0).truncate().child(`Repos under ${repoRoots().map(tilde).join(", ")}`))
           .child(div().id("roots-edit").flex_none().cursor_pointer().hover((s) => s.text_color(t.foreground))
@@ -258,9 +264,12 @@ export default class Start extends View {
       .child(seg("agent", this.agents.map((a) => ({ id: a.key, label: a.name })), this.agent, (v) => { this.agent = v; }))
       .when(this.agent === "claude", (el) => el.child(label("START IN")).child(seg("mode", MODES, this.mode, (v) => { this.mode = v; })))
       .when(this.agent !== "shell", (el) => el.child(label("FIRST MESSAGE"))
-        .when(Boolean(this.loading), (el) => el.child(div().h(150).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
+        .when(Boolean(this.loading), (el) => el.child(div().h(MESSAGE_H).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
           .text_size(12.5).text_color(t.dim).child(`Loading the full issue from ${providerName(i)}…`)))
-        .when(!this.loading, (el) => el.child(Textarea.new(this.message).h(150).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(12.5)))
+        // The padding is on a frame around the textarea: its own padding is inside the area it scrolls, so the last line
+        // ended up under the bottom edge.
+        .when(!this.loading, (el) => el.child(div().h(MESSAGE_H).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
+          .child(Textarea.new(this.message).size_full().text_size(12.5))))
         .when(Boolean(this.loadError) && !this.loading, (el) => el.child(h_flex().pt(6).gap(8).items_start().text_size(11.5)
           .child(div().flex_1().min_w(0).text_color(t.blocked).child(`Couldn't load the full issue from ${providerName(i)}: ${this.loadError}. Starting now sends only the start of its description, marked as incomplete.`))
           .child(div().id("issue-retry").flex_none().cursor_pointer().text_color(t.foreground).on_click((_e, cx) => { this.load(cx); cx.notify(); }).child("Retry")))))
