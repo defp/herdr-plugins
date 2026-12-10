@@ -39,7 +39,8 @@ function due(item) {
   today.setHours(0, 0, 0, 0);
   const days = Math.round((new Date(y, m - 1, d) - today) / 86_400_000);
   return { label: days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : days < 0 ? `Overdue ${-days}d` : `Due ${MONTHS[m - 1]} ${d}`,
-    tone: days < 0 ? "blocked" : days <= 1 ? "working" : "dim" };
+    // Red once it is overdue, green on the day, blue the day before; otherwise as the text around it.
+    tone: days < 0 ? "blocked" : days === 0 ? "ansi2" : days === 1 ? "ansi4" : "dim" };
 }
 
 function findNode(node, id) {
@@ -355,9 +356,9 @@ export default class Tasks extends View {
         .when(!choices.length, (el) => el.child(div().p(8).text_color(t.dim).child("No task matches."))));
   }
 
-  // A task's popup menu: the stages it can be moved to (the current one ticked) and, from a right click, Start and
-  // Open in the browser, or for an agent on no task, linking it to one. menu: { key, stage, movable, item, agents,
-  // agent }; `item` and `agent` are left out by the Move button.
+  // A task's right-click menu: Start and Open in the browser for an issue, or for an agent on no task linking it to
+  // one and making it a ticket; a parent to set; the stages it can be moved to, the current one ticked.
+  // menu: { key, stage, movable, item, agents, agent, create, parent }.
   menu(t) {
     const m = props().menu;
     // The action first: closing the popup stops what this copy has under way.
@@ -368,12 +369,13 @@ export default class Tasks extends View {
     const actions = m.item ? [
       row("start", svg(ICON("plus")).size(13).text_color(t.muted), m.agents ? "Start another…" : "Start work…",
         () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item: m.item } })),
-      row("browse", svg("mods/cc-tasks/open.svg").size(13).text_color(t.muted), `Open in ${SOURCE[m.item.provider]}`, () => exec("open", [m.item.url])),
     ] : m.agent ? [
       row("link", svg(ICON("git-branch")).size(13).text_color(t.muted), "Link to a task…", () => linkTo(m.agent)),
       row("create", svg(ICON("square-pen")).size(13).text_color(t.muted), "Create a ticket…", () => createTicket(m.create)),
     ] : [];
     if (m.parent) actions.push(row("parent", svg(ICON("layers")).size(13).text_color(t.muted), m.parent.current ? "Change parent…" : "Set parent…", () => parentOf(m.parent)));
+    // Opening it in the browser comes after what acts on the task.
+    if (m.item) actions.push(row("browse", svg("mods/cc-tasks/open.svg").size(13).text_color(t.muted), `Open in ${SOURCE[m.item.provider]}`, () => exec("open", [m.item.url])));
     const stages = !m.movable ? [] : STAGES.filter(([id]) => MANUAL.includes(id))
       .map(([id, name]) => row(`move-${id}`, div().size(8).rounded(4).bg(t[STAGE_TONE[id]]), name, () => setStage(m.key, id), id === m.stage));
     return v_flex().w_full().p(5).bg(t.popover).text_color(t.foreground).text_size(12.5)
@@ -421,8 +423,8 @@ export default class Tasks extends View {
     // whatever stage its parent has taken it to.
     // A parent's is its whole family's: its own agents and its children's.
     const state = (task) => URGENT.find((status) => (task.family ?? task.agents).some((a) => !a.offline && a.status === status)) ?? null;
-    const mark = (task) => state(task) === "working" ? svg(ICON("spinner")).size(10).flex_none().text_color(t.working).spin(900)
-      : dot(state(task) ?? STAGE_TONE[task.own ?? task.stage]);
+    const tone = (task) => state(task) ?? STAGE_TONE[task.own ?? task.stage];
+    const mark = (task) => state(task) === "working" ? svg(ICON("spinner")).size(10).flex_none().text_color(t.working).spin(900) : dot(tone(task));
     // A task's key (ENG-412, docs#57), which opens the issue or PR in the browser.
     const key = (item, tone) => div().id(`key-${item.provider}-${item.identifier}`).flex_none().text_size(11).text_color(t[tone]).cursor_pointer()
       .hover((s) => s.text_color(t.accent)).tooltip(`Open in ${SOURCE[item.provider]}`).on_mouse_down("left", stop)
@@ -475,38 +477,45 @@ export default class Tasks extends View {
     };
 
     // Two lines: what it is, then who is on it and how its PR stands, with its key at the end.
-    const row = (task) => {
+    // last: for a child, whether it is the last of its parent's shown here, where the guide line ends.
+    const row = (task, last) => {
       // A folded parent stands in for its children: it is marked when the active task is one of them.
       const kids = task.children.length, folded = this.closedParents.has(task.key);
+      // A parent's mark folds and unfolds its children, as the count at the end of its row does: under the pointer it
+      // is a chevron in the mark's own colour (pointing right while they are folded away), and the mark again once
+      // the pointer leaves.
+      const chevron = kids > 0 && this.overMark === task.key;
+      const fold = (_e, cx) => {
+        cx.stop_propagation();
+        if (folded) this.closedParents.delete(task.key); else this.closedParents.add(task.key);
+        localStorage.setItem("closedParents", JSON.stringify([...this.closedParents]));
+        cx.notify();
+      };
+      const guide = () => div().absolute().left(30).w(1).bg(t.border);
       const { item, prs } = task, on = active === task || (folded && task.children.includes(active)), status = state(task), pri = PRIORITY[item?.priority], when = due(item);
       const first = task.agents[0];
       const who = task.agents.length > 1 ? `${task.agents.length} agents · ${first.spaceName}`
         : first ? [first.label !== task.title && first.label, first.spaceName].filter(Boolean).join(" · ")
         : item.provider === "review" ? `Review asked by ${item.author}` : [item.state, item.project || item.repo].filter(Boolean).join(" · ");
-      // The popup holds what the task has: Start and Open in the browser for an issue, linking for an agent on no
-      // task, the stages for one that can be moved by hand. The Move button asks for the stages alone.
-      const menu = (stagesOnly) => {
-        const movable = Boolean(task.movable), about = stagesOnly ? null : item, agent = stagesOnly || item ? null : first;
+      // A right click opens what the task has: Start and Open in the browser for an issue, linking and a new ticket
+      // for an agent on no task, a parent to set, the stages for one that can be moved by hand.
+      const menu = () => {
+        const movable = Boolean(task.movable), agent = item ? null : first;
         // A task with children of its own can't be given a parent: two levels at most.
-        const parent = stagesOnly || kids ? null : { key: task.key, title: task.title, current: task.parent?.key ?? "" };
-        const above = (about || agent ? 2 : 0) + (parent ? 1 : 0), rows = above + (movable ? 3 : 0);
+        const parent = kids ? null : { key: task.key, title: task.title, current: task.parent?.key ?? "" };
+        const above = (item || agent ? 2 : 0) + (parent ? 1 : 0), rows = above + (movable ? 3 : 0);
         if (rows) openOverlay({ mod: "cc-tasks", kind: "popup", width: 190, height: rows * 30 + 10 + (above && movable ? 9 : 0),
-          props: { menu: { key: task.key, stage: task.stage, movable, item: about, agents: task.agents.length, parent,
+          props: { menu: { key: task.key, stage: task.stage, movable, item, agents: task.agents.length, parent,
             agent: agent && { address: agent.address, label: agent.label, link: agent.link }, create: agent && createFor(task) } } });
       };
-      // Under the pointer, a task that can be moved by hand gets Move, one to do Start.
-      const act = starting.has(task.key) ? ["starting…", null]
-        : this.hovered !== task.key ? null
-        : task.stage === "todo" ? ["Start", () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item } })]
-        : task.movable ? ["Move", () => menu(true)]
-        : null;
-      // Its mark stands under the dot of its stage's heading (past the chevron); a child's a step further in.
-      return v_flex().id(`task-${task.key}`).flex_none().mx(8).pl(task.parent ? 43 : 25).pr(8).py(6).gap(2).rounded(8).cursor_pointer()
-        .on_hover((over, cx) => {
-          if (over) this.hovered = task.key; else if (this.hovered === task.key) this.hovered = null;
-          cx.notify();
-        })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); menu(false); })
+      // Its mark stands under the dot of its stage's heading (past the chevron); a child's a step further in, at
+      // the end of a line that comes down from its parent's mark and turns to it.
+      return v_flex().id(`task-${task.key}`).relative().flex_none().mx(8).pl(task.parent ? 39 : 21).pr(8).py(6).gap(2).rounded(8).cursor_pointer()
+        .when(kids > 0 && !folded && task.children.some((child) => shown.includes(child)), (el) => el.child(guide().top(27).bottom(0)))
+        .when(Boolean(task.parent), (el) => el
+          .child(last ? guide().top(0).h(10) : guide().top(0).bottom(0))
+          .child(div().absolute().left(30).top(9).w(10).h(8).border_l(1).border_b(1).rounded_bl(6).border_color(t.border)))
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); menu(); })
         .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => {
           this.picked = task.key;
@@ -515,24 +524,22 @@ export default class Tasks extends View {
           if (task.agents.length && !task.agents.some((a) => a.address === at?.terminal)) go(task.agents[0]);
           cx.notify();
         })
-        .child(h_flex().h(22).gap(8).items_center()
-          .child(div().w(10).flex_none().flex().justify_center().child(mark(task)))
-          .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().child(task.title))
+        .child(h_flex().h(22).gap(4).items_center()
+          .child(div().id(`mark-${task.key}`).w(18).h(22).flex_none().flex().items_center().justify_center()
+            .when(kids > 0, (el) => el.cursor_pointer().tooltip(folded ? `Show its ${kids} subtask${kids === 1 ? "" : "s"}` : "Hide its subtasks")
+              .on_hover((over, cx) => {
+                if (over) this.overMark = task.key; else if (this.overMark === task.key) this.overMark = null;
+                cx.notify();
+              })
+              .on_mouse_down("left", stop).on_click(fold))
+            .child(chevron ? svg(ICON(folded ? "chevron-right" : "chevron-down")).size(12).text_color(t[tone(task)] ?? t.dim) : mark(task)))
+          .child(div().id(`title-${task.key}`).flex_1().min_w(0).truncate().text_size(13).font_medium().tooltip(task.title).child(task.title))
+          // How many children it has, with a chevron that says whether they are shown; it folds them as the mark does.
           .when(kids > 0, (el) => el.child(h_flex().id(`fold-${task.key}`).flex_none().h(20).px(5).gap(3).items_center().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
-            .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(folded ? "Show its subtasks" : "Hide its subtasks").on_mouse_down("left", stop)
-            .on_click((_e, cx) => {
-              cx.stop_propagation();
-              if (folded) this.closedParents.delete(task.key); else this.closedParents.add(task.key);
-              localStorage.setItem("closedParents", JSON.stringify([...this.closedParents]));
-              cx.notify();
-            })
+            .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(folded ? "Show its subtasks" : "Hide its subtasks").on_mouse_down("left", stop).on_click(fold)
             .child(String(kids)).child(svg(ICON(folded ? "chevron-right" : "chevron-down")).size(10))))
-          .when(Boolean(act) && !act[1], (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(act[0])))
-          .when(Boolean(act?.[1]), (el) => el.child(h_flex().id(`act-${task.key}`).flex_none().h(20).px(7).gap(3).items_center().rounded(5).border_1().border_color(t.border)
-            .bg(t.raised).text_size(11.5).font_medium().cursor_pointer().hover((st) => st.border_color(t.accent)).on_mouse_down("left", stop)
-            .on_click((_e, cx) => { cx.stop_propagation(); act[1](); })
-            .child(act[0]).when(act[0] === "Move", (el) => el.child(svg(ICON("chevron-down")).size(10).text_color(t.dim))))))
-        .child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
+          .when(starting.has(task.key), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("starting…"))))
+        .child(h_flex().pl(22).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .child(div().id(`who-${task.key}`).flex_1().min_w(0).truncate().tooltip(task.agents.map((a) => a.label).join(", ") || who).child(who))
           .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(t[status]).child(AGENT[status])))
           .when(task.stage === "offline", (el) => el.child(div().flex_none().child(`${task.agents[0].machine} is offline`)))
@@ -560,7 +567,10 @@ export default class Tasks extends View {
         .child(svg(ICON(folded ? "chevron-right" : "chevron-down")).size(11).flex_none().text_color(t.dim))
         .child(dot(STAGE_TONE[id])).child(div().font_medium().child(name)).child(div().text_color(t.dim).child(String(list.length)))
         .when(waiting > 0, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(`${waiting} need${waiting === 1 ? "s" : ""} you`))) });
-      if (!folded) for (const task of list) if (!task.parent || !this.closedParents.has(task.parent.key)) rows.push({ task, el: row(task) });
+      if (!folded) list.forEach((task, i) => {
+        if (task.parent && this.closedParents.has(task.parent.key)) return;
+        rows.push({ task, el: row(task, list[i + 1]?.parent !== task.parent) });
+      });
     });
     if (this.reveal && active) {
       const index = rows.findIndex((r) => r.task === active || (r.task && this.closedParents.has(r.task.key) && r.task.children.includes(active)));
