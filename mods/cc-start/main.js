@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, Scrollbar } from "gpui-base";
-import { spaces, panes, props, theme, knownAgents, closeOverlay, shared, setShared, home, notify } from "herdr";
+import { spaces, panes, props, theme, knownAgents, closeOverlay, shared, setShared, home, appHome, notify, readTextFile } from "herdr";
 
 const SHELL = { key: "shell", name: "Shell", run: null };
 const MODES = [{ id: "plan", label: "Plan mode" }, { id: "auto", label: "Auto mode" }, { id: "manual", label: "Ask first" }];
@@ -16,6 +16,13 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$
 const shortTitle = (s) => s.split(/\s+/).reduce((acc, w) => (acc.length + w.length < 26 ? `${acc} ${w}`.trim() : acc), "");
 const label = (item) => (item.repo ? `${item.repo.split("/").pop()}#${item.number}` : item.identifier);
 const saved = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+
+// install.mjs gives the new-tab menu's apps (Lazygit, Neovim, ...) programs.json entries too, so they count as
+// "installed agents"; what starts work on a task leaves them out.
+async function menuApps() {
+  try { return new Set(JSON.parse((await readTextFile(`${appHome()}/command-center-programs.json`)) ?? "{}").apps ?? []); }
+  catch { return new Set(); }
+}
 
 // A review is checked out on the PR's own branch; a Linear issue brings its branch name; the rest get one.
 const branchOf = (item) => item.provider === "review" ? item.branch
@@ -70,7 +77,8 @@ export default class Start extends View {
     this.handle = cx.focus_handle();
     cx.spawn(async (cx) => {
       setShared("cc.repos.scan", Date.now());
-      const found = (await knownAgents().catch(() => [])).filter((a) => a.installed);
+      const menu = await menuApps();
+      const found = (await knownAgents().catch(() => [])).filter((a) => a.installed && !menu.has(a.key));
       if (found.length) this.agents = [...found.map((a) => ({ key: a.key, name: a.name, run: a.run })), SHELL];
       if (!this.agents.some((a) => a.key === this.agent)) this.pick(this.agents[0].key);
       cx.notify();
