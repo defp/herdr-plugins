@@ -60,21 +60,38 @@ test("agents join their issue; the rest are tasks of their own", () => {
   assert.equal(issue.notes.key, "A-1");
 });
 
-test("an agent that is blocked, idle or finished puts its task In review; a working one In progress", () => {
-  const stage = (...agents) => buildTasks({ linear: { issues: [linear("A-1")] }, repos: repos(agents.length) }, live(...agents.map((status) => [status, "a-1-x"])))[0].stage;
-  assert.deepEqual(["blocked", "idle", "done", "working"].map((status) => stage(status)), ["review", "review", "review", "progress"]);
-  assert.equal(stage("blocked", "working"), "progress");
+test("the most pressing agent decides: one that needs you, then one working, then In review", () => {
+  const of = (...agents) => { const [t] = buildTasks({ linear: { issues: [linear("A-1")] }, repos: repos(agents.length) }, live(...agents.map((status) => [status, "a-1-x"]))); return [t.stage, Boolean(t.needsYou)]; };
+  assert.deepEqual(["blocked", "working", "idle", "done"].map((status) => of(status)), [["progress", true], ["progress", false], ["review", false], ["review", false]]);
+  assert.deepEqual(of("working", "blocked", "idle"), ["progress", true]);
+  assert.deepEqual(of("idle", "working"), ["progress", false]);
 });
 
-test("Ready and Merged are set by hand and stay: through more work, and after the agents are gone", () => {
+test("tasks that need you come first In progress", () => {
+  const data = { linear: { issues: [linear("A-1", { priority: 1 }), linear("A-2", { priority: 4 })] }, repos: repos(3) };
+  const tasks = buildTasks(data, live(["working", "a-1-x"], ["blocked", "a-2-x"], ["working", "main"]));
+  assert.deepEqual(tasks.filter((t) => t.stage === "progress").map((t) => t.key), ["linear:A-2", "linear:A-1", "tab:tab2"]);
+});
+
+test("Ready and Shipped are set by hand, and end when an agent works again", () => {
   const data = (chosen) => ({ linear: { issues: [linear("A-1")] }, repos: repos(1), github: { prs: [prOf("a-1-x", "merged")] }, chosen: { "linear:A-1": chosen } });
-  const of = (chosen, ...agents) => { const [task] = buildTasks(data(chosen), live(...agents)); return [task.stage, Boolean(task.movable)]; };
-  assert.deepEqual(of(undefined, ["idle", "a-1-x"]), ["review", true]); // a merged PR moves nothing by itself
-  assert.deepEqual(of("ready", ["idle", "a-1-x"]), ["ready", true]);
-  assert.deepEqual(of("ready", ["working", "a-1-x"]), ["progress", false]);
-  assert.deepEqual(of("merged", ["blocked", "a-1-x"]), ["merged", true]);
-  assert.deepEqual(of("merged"), ["merged", true]);
-  assert.deepEqual(of("review"), ["todo", false]);
+  // The agent's state last changed at `since`.
+  const of = (chosen, status, since) => {
+    const l = status ? live([status, "a-1-x"]) : live();
+    if (status) l.agents[0].since = since;
+    const [task] = buildTasks(data(chosen), l);
+    return [task.stage, Boolean(task.movable)];
+  };
+  assert.deepEqual(of(undefined, "idle", 100), ["review", true]); // a merged PR moves nothing by itself
+  assert.deepEqual(of({ stage: "ready", at: 200 }, "idle", 100), ["ready", true]);
+  assert.deepEqual(of({ stage: "ready", at: 200 }, "working", 300), ["progress", false]);
+  assert.deepEqual(of({ stage: "ready", at: 200 }, "idle", 400), ["review", true]); // it worked and stopped: review it again
+  assert.deepEqual(of({ stage: "shipped", at: 200 }, "blocked", 400), ["progress", false]); // needs you: In progress
+  assert.deepEqual(of({ stage: "shipped", at: 200 }, "done", 400), ["review", true]);
+  assert.deepEqual(of({ stage: "shipped", at: 200 }, "done", 150), ["shipped", true]);
+  assert.deepEqual(of({ stage: "shipped", at: 200 }), ["shipped", true]); // its agents are gone: it stays
+  assert.deepEqual(of("ready", "idle", 400), ["ready", true]); // stored before stages had a time
+  assert.deepEqual(of({ stage: "review", at: 200 }), ["todo", false]);
 });
 
 test("a finished issue hides the agents on its branch too", () => {
@@ -133,4 +150,53 @@ test("a task has every PR of its agents' branches, and others named after it unl
   // An agent's own branch counts even when its PR was closed.
   const [closed] = buildTasks(data, live(["idle", "sc-9-old"]));
   assert.deepEqual(closed.prs.map((p) => p.number), [1, 2, 4, 3]);
+});
+
+test("an agent linked by hand belongs to that task whatever its branch, and with none to no task", () => {
+  const data = { linear: { issues: [linear("A-1"), linear("A-2")] }, repos: repos(3) };
+  const tasks = (links) => Object.fromEntries(buildTasks(data, { ...live(["idle", "a-1-x"], ["idle", "main"], ["idle", "a-2-x"]), links }).map((t) => [t.key, t.agents.map((a) => a.address)]));
+  assert.deepEqual(tasks({}), { "linear:A-1": ["t0"], "linear:A-2": ["t2"], "tab:tab1": ["t1"] });
+  assert.deepEqual(tasks({ t1: "A-1", t2: "a-1" }), { "linear:A-1": ["t0", "t1", "t2"], "linear:A-2": [] });
+  assert.deepEqual(tasks({ t0: "none" }), { "linear:A-1": [], "linear:A-2": ["t2"], "tab:tab0": ["t0"], "tab:tab1": ["t1"] });
+  // A key that names no task leaves the agent where its branch puts it.
+  assert.deepEqual(tasks({ t0: "A-99" }), { "linear:A-1": ["t0"], "linear:A-2": ["t2"], "tab:tab1": ["t1"] });
+});
+
+test("a parent stands where the agents of its family put it, and its children stand with it", () => {
+  const data = (parents, chosen) => ({ linear: { issues: [linear("A-1"), linear("A-2"), linear("A-3"), linear("A-4")] }, repos: repos(3), parents, chosen });
+  const of = (parents, agents, chosen) => buildTasks(data(parents, chosen), live(...agents)).map((t) => [t.key.slice(7), t.stage, t.parent?.key.slice(7) ?? null]);
+  const family = { "linear:A-2": "linear:A-1", "linear:A-3": "linear:A-1" };
+  // Nobody on any of them: all to do, children right after their parent.
+  assert.deepEqual(of(family, []), [["A-1", "todo", null], ["A-2", "todo", "A-1"], ["A-3", "todo", "A-1"], ["A-4", "todo", null]]);
+  // A child's agent works: the parent is in progress and its other child with it.
+  assert.deepEqual(of(family, [["working", "a-3-x"]]), [["A-1", "progress", null], ["A-2", "progress", "A-1"], ["A-3", "progress", "A-1"], ["A-4", "todo", null]]);
+  // The parent's Ready holds for the family; a child's own doesn't count.
+  assert.deepEqual(of(family, [["idle", "a-2-x"]], { "linear:A-1": { stage: "ready", at: 200 }, "linear:A-2": { stage: "shipped", at: 200 } }).slice(0, 2),
+    [["A-1", "ready", null], ["A-2", "ready", "A-1"]]);
+  const tasks = buildTasks(data(family), live(["blocked", "a-2-x"], ["idle", "a-1-x"]));
+  assert.deepEqual([tasks[0].key, tasks[0].needsYou, tasks[0].movable, tasks[1].movable], ["linear:A-1", true, false, false]);
+  // A child keeps its own standing for its mark: by its own agents, whatever its parent's stage.
+  const shipped = buildTasks(data(family, { "linear:A-1": { stage: "shipped", at: 200 } }), live(["idle", "a-2-x"]));
+  // One whose agents have stopped goes by its parent's In review, Ready or Shipped; one without agents is still to do.
+  assert.deepEqual(shipped.slice(0, 3).map((t) => [t.stage, t.own]), [["shipped", undefined], ["shipped", "shipped"], ["shipped", "todo"]]);
+  const busy = buildTasks(data(family), live(["idle", "a-2-x"], ["working", "a-3-x"]));
+  assert.deepEqual(busy.slice(0, 3).map((t) => [t.stage, t.own]), [["progress", undefined], ["progress", "review"], ["progress", "progress"]]);
+});
+
+test("two levels at most: a parent is nobody's child, and a parent that is gone frees its children", () => {
+  const data = (parents) => ({ linear: { issues: [linear("A-1"), linear("A-2"), linear("A-3")] }, parents });
+  const of = (parents) => Object.fromEntries(buildTasks(data(parents), live()).map((t) => [t.key.slice(7), t.parent?.key.slice(7) ?? null]));
+  assert.deepEqual(of({ "linear:A-2": "linear:A-1", "linear:A-1": "linear:A-3" }), { "A-1": null, "A-2": "A-1", "A-3": null });
+  assert.deepEqual(of({ "linear:A-2": "linear:A-2", "linear:A-3": "linear:A-9" }), { "A-1": null, "A-2": null, "A-3": null });
+});
+
+test("a task whose agents are all on an offline machine is Offline; one with an agent here is not", () => {
+  const remote = (...agents) => { const l = live(...agents); l.spaces.push({ id: "r", name: "box", machine: "d7l", tabs: [{ id: "rt", name: "far", named: true }] });
+    l.panes.push({ pane: "rp", tab: "rt", cwd: "/srv/api", branch: "a-1-x" }); l.agents.push({ address: "d7l/t1", pane: "rp", space: "r", tab: "rt", status: "working", title: "far" }); return l; };
+  const data = { linear: { issues: [linear("A-1")] }, repos: { ...repos(1), "d7l:/srv/api": { root: "/srv/api", main: "/srv/api", slugs: ["acme/api"] } } };
+  const of = (l, offline) => { const [task] = buildTasks(data, { ...l, offline }); return [task.stage, task.agents.map((a) => a.offline)]; };
+  assert.deepEqual(of(remote(), ["d7l"]), ["offline", [true]]);
+  assert.deepEqual(of(remote(), []), ["progress", [false]]); // back online: its own state again
+  assert.deepEqual(of(remote(["idle", "a-1-x"]), ["d7l"]), ["review", [false, true]]);
+  assert.deepEqual(buildTasks({ ...data, chosen: { "linear:A-1": { stage: "shipped", at: 200 } } }, { ...remote(), offline: ["d7l"] })[0].stage, "shipped");
 });

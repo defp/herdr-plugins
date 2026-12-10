@@ -3,12 +3,13 @@
 // marked and scrolled to; or the details of one task (its agents, PR, your notes and a summary of the agent's work,
 // from <repo>/.agents/tasks/). Clicking a task opens its details; moving to another pane shows that pane's task.
 // cc-sync fetches; this reads shared state and Herdr's live data. With props { button: true } it is the Tasks button
-// at the end of the tab row instead, and with props { menu: {…} } a task's popup menu (its Move button, or a right
-// click on it).
+// at the end of the tab row instead; with props { menu: {…} } a task's popup menu (its Move button, or a right
+// click on it); with props { link: {…} } or { parent: {…} } the popup that links an agent to a task, or gives a
+// task a parent.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, focused, shared, setShared, theme, run, exec, readTextFile, watchFolder, openOverlay, closeOverlay, appHome, props, layout, nextCommand } from "herdr";
+import { spaces, panes, agents, terminals, machines, focused, shared, setShared, theme, run, exec, hc, readTextFile, watchFolder, openOverlay, closeOverlay, appHome, props, layout, nextCommand } from "herdr";
 import { STAGES, MANUAL, FILTERS, buildTasks, sourceOf, label } from "./tasks.js";
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -17,11 +18,11 @@ const SOURCE = { linear: "Linear", jira: "Jira", github: "GitHub", review: "GitH
 const STEP = { done: ["✓", "done"], now: ["◐", "working"], todo: ["○", "dim"] };
 const KIND = { decision: ["DECISION", "accent"], assumption: ["ASSUMPTION", "working"], you_said: ["YOU SAID", "done"] };
 const PRIORITY = { 1: ["Urgent", "blocked"], 2: ["High", "working"] };
-const AGENT = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
+const AGENT = { working: "working", blocked: "needs you", done: "finished", idle: "idle", offline: "offline" };
 const PR_STATE = { open: ["Open", "accent"], draft: ["Draft", "dim"], merged: ["Merged", "done"], closed: ["Closed", "dim"] };
 const PR_CI = { pass: ["checks ✓", "done"], fail: ["checks ✗", "blocked"], pending: ["checks …", "working"] };
 const PR_REVIEW = { approved: ["approved", "done"], changes: ["changes requested", "blocked"], required: ["review required", "dim"] };
-const STAGE_TONE = { progress: "working", review: "accent", ready: "ansi2", merged: "ansi5", todo: "dim" };
+const STAGE_TONE = { progress: "working", review: "accent", ready: "ansi2", shipped: "ansi5", offline: "unknown", todo: "dim" };
 const URGENT = ["blocked", "done", "working"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -55,20 +56,58 @@ function notesSection(text, section) {
   return (part ? part.slice(`## ${section}`.length) : "").trim();
 }
 
-// Ready and Merged are kept per task in shared "cc.stage"; In review is the absence of either. With `live` (the keys
+// Ready and Shipped are kept per task in shared "cc.stage"; In review is the absence of either. With `live` (the keys
 // of the tasks there are), those of tasks that are gone (a closed tab, a finished issue) drop out.
+// Each is kept with the time it was chosen, which is how it ends once an agent works again.
 function setStage(key, stage, live) {
-  const chosen = Object.fromEntries(Object.entries(shared("cc.stage") ?? {}).filter(([k]) => k !== key && (!live || live.has(k))));
-  if (stage !== "review") chosen[key] = stage;
+  const at = Date.now();
+  const chosen = Object.fromEntries(Object.entries(shared("cc.stage") ?? {}).filter(([k]) => k !== key && (!live || live.has(k)))
+    .map(([k, v]) => [k, typeof v === "string" ? { stage: v, at } : v]));
+  if (stage !== "review") chosen[key] = { stage, at };
   setShared("cc.stage", chosen);
+}
+
+// An agent belongs to the task its terminal's `cc.task` label names (a key as the sidebar shows it, or "none"),
+// else to the one its branch names. The label is the terminal's own, so it lasts as long as the agent, every Herdr
+// window sees it, and an agent can set it itself: hc label $HC_TERMINAL_ID cc.task=SC-1234
+const LINK = "cc.task";
+const linkTo = (agent) => openOverlay({ mod: "cc-tasks", kind: "popup", width: 360, height: 330,
+  props: { link: { address: agent.address, name: agent.label, current: agent.link } } });
+
+// A task's parent is kept in shared "cc.parents" ({ <child's key>: <parent's key> }); with `live`, the entries of
+// tasks that are gone drop out.
+function setParent(key, parent, live) {
+  const next = Object.fromEntries(Object.entries(shared("cc.parents") ?? {}).filter(([child, p]) => child !== key && (!live || (live.has(child) && live.has(p)))));
+  if (parent) next[key] = parent;
+  setShared("cc.parents", next);
+}
+// of: { key, title, current }, the task and its parent's key now ("" for none).
+const parentOf = (of) => openOverlay({ mod: "cc-tasks", kind: "popup", width: 360, height: 330, props: { parent: of } });
+
+function allTasks() {
+  const settings = shared("cc.settings") ?? {};
+  const links = Object.fromEntries(terminals().filter((x) => x.labels?.[LINK]).map((x) => [x.address, x.labels[LINK]]));
+  return buildTasks({ linear: shared("cc.linear"), jira: shared("cc.jira"), github: shared("cc.github"),
+    repos: shared("cc.repos")?.byCwd, chosen: shared("cc.stage"), ignore: settings.ignore, parents: shared("cc.parents") },
+    { agents: agents(), panes: panes(), spaces: spaces(), links, offline: machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name) });
 }
 
 export default class Tasks extends View {
   init(_props, cx) {
-    this.role = props()?.button ? "button" : props()?.menu ? "menu" : "panel";
+    this.role = props()?.button ? "button" : props()?.menu ? "menu" : props()?.link || props()?.parent ? "pick" : "panel";
+    if (this.role === "pick") {
+      this.query = "";
+      this.at = 0;
+      this.scroll = ScrollHandle.new();
+      this.search = InputState.new({ placeholder: "Search tasks · SC-123 or text" });
+      this.search.on("change", (_e, cx) => { this.query = this.search.value().trim().toLowerCase(); this.at = 0; cx.notify(); });
+      this.search.on("submit", (_e, cx) => this.choose(cx, this.choices()[this.at]));
+      this.search.focus();
+    }
     if (this.role !== "panel") return;
     this.view = localStorage.getItem("view") === "details" ? "details" : "list";
     this.folded = JSON.parse(localStorage.getItem("folded") ?? "{}");
+    this.closedParents = new Set(JSON.parse(localStorage.getItem("closedParents") ?? "[]"));
     this.closed = JSON.parse(localStorage.getItem("closed") ?? "{}");
     this.filter = new Set(JSON.parse(localStorage.getItem("filter") ?? "[]"));
     this.query = "";
@@ -148,8 +187,64 @@ export default class Tasks extends View {
     run("terminal.open", { argv: ["exec", ...(editor.length ? editor : ["nvim"]), file], folder, place: "tab", name });
   }
 
+  // What the popup offers, narrowed by what is typed. For an agent: its branch's task again, no task, or any issue
+  // or PR; `value` is what the label is set to. For a task: no parent, or any other task that is nobody's child;
+  // `value` is the parent's key.
+  choices() {
+    const tasks = allTasks(), of = props().parent;
+    const matches = (x) => !this.query || `${x.item ? `${label(x.item)} ${x.item.identifier}` : ""} ${x.title}`.toLowerCase().includes(this.query);
+    const found = tasks.filter((x) => (of ? x.key !== of.key && !x.parent : x.item) && matches(x))
+      .map((x) => ({ value: of ? x.key : x.item.identifier, key: x.item ? label(x.item) : "", title: x.title }));
+    if (this.query) return found;
+    return [...(of ? [{ value: "", title: "No parent" }] : [{ value: "", title: "By its branch (automatic)" }, { value: "none", title: "No task: on its own" }]), ...found];
+  }
+
+  // A label is set before the popup goes: closing it stops what this copy has under way.
+  choose(cx, choice) {
+    if (!choice || this.busy) return;
+    if (props().parent) {
+      setParent(props().parent.key, choice.value, new Set(allTasks().map((x) => x.key)));
+      return closeOverlay(props().overlay);
+    }
+    this.busy = true;
+    cx.notify();
+    cx.spawn(async () => {
+      await hc(["label", props().link.address, `${LINK}=${choice.value}`]).catch(() => null);
+      closeOverlay(props().overlay);
+    });
+  }
+
+  // The popup that links an agent to a task, or gives a task a parent: type to search, ↑ ↓ and Enter or a click to
+  // choose.
+  picker(t) {
+    const of = props().parent, { name, current } = of ?? props().link, choices = this.choices();
+    this.at = Math.max(0, Math.min(this.at, choices.length - 1));
+    const linked = (c) => (of ? current === c.value : (current ?? "") === c.value.toLowerCase() || (Boolean(c.key) && current === c.key.toLowerCase()));
+    return v_flex().id("cc-link").size_full().p(8).gap(6).bg(t.popover).text_color(t.foreground).text_size(12.5)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") closeOverlay(props().overlay);
+        else if ((e.key === "down" || e.key === "up") && choices.length) {
+          this.at = (this.at + (e.key === "down" ? 1 : choices.length - 1)) % choices.length;
+          this.scroll.scroll_to_item(this.at);
+        } else return;
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .child(div().px(2).text_size(11.5).text_color(t.dim).truncate().child(this.busy ? "Linking…" : of ? `Parent of ${of.title}` : `Link ${name} to`))
+      .child(Input.new(this.search).flex_none().h(30).px(9).rounded(7).border_1().border_color(t.accent).bg(t.background).text_size(12.5))
+      .child(v_flex().id("cc-link-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
+        .children(choices.map((c, n) => h_flex().id(`link-${n}`).h(30).px(8).gap(8).rounded(7).items_center().flex_none().cursor_pointer()
+          .when(n === this.at, (el) => el.bg(t.selected)).when(n !== this.at, (el) => el.hover((st) => st.bg(t.hover)))
+          .on_click((_e, cx) => this.choose(cx, c))
+          .when(Boolean(c.key), (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(c.key)))
+          .child(div().flex_1().min_w(0).truncate().when(!c.key, (el) => el.text_color(t.muted)).child(c.title))
+          .when(linked(c), (el) => el.child(svg(ICON("check")).size(13).flex_none().text_color(t.muted)))))
+        .when(!choices.length, (el) => el.child(div().p(8).text_color(t.dim).child("No task matches."))));
+  }
+
   // A task's popup menu: the stages it can be moved to (the current one ticked) and, from a right click, Start and
-  // Open in the browser too. menu: { key, stage, movable, item, agents }; `item` is left out by the Move button.
+  // Open in the browser, or for an agent on no task, linking it to one. menu: { key, stage, movable, item, agents,
+  // agent }; `item` and `agent` are left out by the Move button.
   menu(t) {
     const m = props().menu;
     // The action first: closing the popup stops what this copy has under way.
@@ -157,11 +252,12 @@ export default class Tasks extends View {
       .hover((st) => st.bg(t.selected)).on_click(() => { action(); closeOverlay(props().overlay); })
       .child(div().w(14).flex_none().flex().justify_center().child(mark)).child(div().flex_1().child(name))
       .when(Boolean(ticked), (el) => el.child(svg(ICON("check")).size(13).flex_none().text_color(t.muted)));
-    const actions = !m.item ? [] : [
+    const actions = m.item ? [
       row("start", svg(ICON("plus")).size(13).text_color(t.muted), m.agents ? "Start another…" : "Start work…",
         () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item: m.item } })),
       row("browse", svg("mods/cc-tasks/open.svg").size(13).text_color(t.muted), `Open in ${SOURCE[m.item.provider]}`, () => exec("open", [m.item.url])),
-    ];
+    ] : m.agent ? [row("link", svg(ICON("git-branch")).size(13).text_color(t.muted), "Link to a task…", () => linkTo(m.agent))] : [];
+    if (m.parent) actions.push(row("parent", svg(ICON("layers")).size(13).text_color(t.muted), m.parent.current ? "Change parent…" : "Set parent…", () => parentOf(m.parent)));
     const stages = !m.movable ? [] : STAGES.filter(([id]) => MANUAL.includes(id))
       .map(([id, name]) => row(`move-${id}`, div().size(8).rounded(4).bg(t[STAGE_TONE[id]]), name, () => setStage(m.key, id), id === m.stage));
     return v_flex().w_full().p(5).bg(t.popover).text_color(t.foreground).text_size(12.5)
@@ -183,10 +279,10 @@ export default class Tasks extends View {
     const t = theme();
     if (this.role === "button") return this.button(t);
     if (this.role === "menu") return this.menu(t);
+    if (this.role === "pick") return this.picker(t);
     const settings = shared("cc.settings") ?? {};
     const sources = ["linear", "jira", "github"].map((name) => ({ name, ...(settings[name] ?? {}), ...(shared(`cc.${name}`) ?? {}) }));
-    const tasks = buildTasks({ linear: shared("cc.linear"), jira: shared("cc.jira"), github: shared("cc.github"),
-      repos: shared("cc.repos")?.byCwd, chosen: shared("cc.stage"), ignore: settings.ignore }, { agents: agents(), panes: panes(), spaces: spaces() });
+    const tasks = allTasks();
     // The active task is the one of the pane you are in. Moving to another pane makes the list scroll to its task,
     // and the details page show it instead of the one you clicked.
     const at = focused(), where = `${at?.tab}|${at?.terminal}`;
@@ -204,10 +300,12 @@ export default class Tasks extends View {
     const badge = (text) => div().flex_none().px(5).rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim).child(String(text));
     const dot = (tone) => div().size(8).flex_none().rounded(4).bg(t[tone] ?? t.dim);
     // The most urgent thing about a task's agents, as its mark: a spinner while one works, else a dot in the colour
-    // of what needs you, else of its stage.
-    const state = (task) => URGENT.find((status) => task.agents.some((a) => a.status === status)) ?? null;
+    // of what needs you, else of its stage. A child's is its own (To do without agents, In review with idle ones),
+    // whatever stage its parent has taken it to.
+    // A parent's is its whole family's: its own agents and its children's.
+    const state = (task) => URGENT.find((status) => (task.family ?? task.agents).some((a) => !a.offline && a.status === status)) ?? null;
     const mark = (task) => state(task) === "working" ? svg(ICON("spinner")).size(10).flex_none().text_color(t.working).spin(900)
-      : dot(state(task) ?? STAGE_TONE[task.stage]);
+      : dot(state(task) ?? STAGE_TONE[task.own ?? task.stage]);
     // A task's key (ENG-412, docs#57), which opens the issue or PR in the browser.
     const key = (item, tone) => div().id(`key-${item.provider}-${item.identifier}`).flex_none().text_size(11).text_color(t[tone]).cursor_pointer()
       .hover((s) => s.text_color(t.accent)).tooltip(`Open in ${SOURCE[item.provider]}`).on_mouse_down("left", stop)
@@ -216,10 +314,10 @@ export default class Tasks extends View {
 
     const tab = (view, name, count) => {
       const on = this.view === view;
-      return h_flex().id(`view-${view}`).h(26).px(9).gap(6).flex_none().items_center().rounded(6).border_1().cursor_pointer()
-        .border_color(on ? t.border : t.background).when(on, (el) => el.bg(t.raised)).text_color(on ? t.foreground : t.muted)
+      return h_flex().id(`view-${view}`).h(26).px(11).gap(6).flex_none().items_center().rounded(13).border_1().cursor_pointer()
+        .border_color(on ? t.selected : t.border).when(on, (el) => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.show(view); cx.notify(); })
-        .child(div().font_medium().child(name)).when(count !== undefined, (el) => el.child(badge(count)));
+        .child(div().font_medium().child(name)).when(count !== undefined, (el) => el.child(div().text_color(t.dim).child(String(count))));
     };
     const running = sources.some((s) => s.running), last = Math.max(0, ...sources.map((s) => s.at ?? 0));
     const header = h_flex().h(40).flex_none().pl(8).pr(6).gap(4).items_center().border_b(1).border_color(t.border)
@@ -243,12 +341,14 @@ export default class Tasks extends View {
     // No pill on shows everything; with some on, only their tasks. A source that is turned off has no pill.
     const pills = FILTERS.filter(([id]) => settings[id]?.enabled !== false);
     const wanted = pills.filter(([id]) => this.filter.has(id)).map(([id]) => id);
-    const shown = tasks.filter((x) => (!wanted.length || wanted.includes(sourceOf(x)))
-      && (!this.query || `${x.item ? label(x.item) : ""} ${x.item?.identifier ?? ""} ${x.title}`.toLowerCase().includes(this.query)));
+    const match = (x) => (!wanted.length || wanted.includes(sourceOf(x)))
+      && (!this.query || `${x.item ? label(x.item) : ""} ${x.item?.identifier ?? ""} ${x.title}`.toLowerCase().includes(this.query));
+    // A family shows together: a parent with the children that match, a child with the parent that does.
+    const shown = tasks.filter((x) => match(x) || (x.parent && match(x.parent)) || x.children.some(match));
     const pill = ([id, name]) => {
       const on = this.filter.has(id);
-      return h_flex().id(`filter-${id}`).flex_none().h(26).px(9).gap(6).items_center().rounded(6).border_1().text_size(12).cursor_pointer()
-        .border_color(on ? t.accent : t.border).text_color(on ? t.accent : t.muted).hover((s) => s.bg(t.hover))
+      return h_flex().id(`filter-${id}`).flex_none().h(24).px(10).gap(6).items_center().rounded(12).border_1().text_size(12).cursor_pointer()
+        .border_color(on ? t.selected : t.border).when(on, (el) => el.bg(t.selected)).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
           if (on) this.filter.delete(id); else this.filter.add(id);
           localStorage.setItem("filter", JSON.stringify([...this.filter]));
@@ -259,17 +359,23 @@ export default class Tasks extends View {
 
     // Two lines: what it is, then who is on it and how its PR stands, with its key at the end.
     const row = (task) => {
-      const { item, prs } = task, on = active === task, status = state(task), pri = PRIORITY[item?.priority], when = due(item);
+      // A folded parent stands in for its children: it is marked when the active task is one of them.
+      const kids = task.children.length, folded = this.closedParents.has(task.key);
+      const { item, prs } = task, on = active === task || (folded && task.children.includes(active)), status = state(task), pri = PRIORITY[item?.priority], when = due(item);
       const first = task.agents[0];
       const who = task.agents.length > 1 ? `${task.agents.length} agents · ${first.spaceName}`
         : first ? [first.label !== task.title && first.label, first.spaceName].filter(Boolean).join(" · ")
         : item.provider === "review" ? `Review asked by ${item.author}` : [item.state, item.project || item.repo].filter(Boolean).join(" · ");
-      // The popup holds what the task has: Start and Open in the browser for an issue, the stages for one that can be
-      // moved by hand. The Move button asks for the stages alone.
+      // The popup holds what the task has: Start and Open in the browser for an issue, linking for an agent on no
+      // task, the stages for one that can be moved by hand. The Move button asks for the stages alone.
       const menu = (stagesOnly) => {
-        const movable = Boolean(task.movable), about = stagesOnly ? null : item, rows = (about ? 2 : 0) + (movable ? 3 : 0);
-        if (rows) openOverlay({ mod: "cc-tasks", kind: "popup", width: 190, height: rows * 30 + 10 + (about && movable ? 9 : 0),
-          props: { menu: { key: task.key, stage: task.stage, movable, item: about, agents: task.agents.length } } });
+        const movable = Boolean(task.movable), about = stagesOnly ? null : item, agent = stagesOnly || item ? null : first;
+        // A task with children of its own can't be given a parent: two levels at most.
+        const parent = stagesOnly || kids ? null : { key: task.key, title: task.title, current: task.parent?.key ?? "" };
+        const above = (about ? 2 : agent ? 1 : 0) + (parent ? 1 : 0), rows = above + (movable ? 3 : 0);
+        if (rows) openOverlay({ mod: "cc-tasks", kind: "popup", width: 190, height: rows * 30 + 10 + (above && movable ? 9 : 0),
+          props: { menu: { key: task.key, stage: task.stage, movable, item: about, agents: task.agents.length, parent,
+            agent: agent && { address: agent.address, label: agent.label, link: agent.link } } } });
       };
       // Under the pointer, a task that can be moved by hand gets Move, one to do Start.
       const act = starting.has(task.key) ? ["starting…", null]
@@ -277,13 +383,13 @@ export default class Tasks extends View {
         : task.stage === "todo" ? ["Start", () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item } })]
         : task.movable ? ["Move", () => menu(true)]
         : null;
-      return v_flex().id(`task-${task.key}`).flex_none().w_full().pl(12).pr(12).py(6).gap(2).cursor_pointer()
+      // Its mark stands under the dot of its stage's heading (past the chevron); a child's a step further in.
+      return v_flex().id(`task-${task.key}`).flex_none().mx(8).pl(task.parent ? 43 : 25).pr(8).py(6).gap(2).rounded(8).cursor_pointer()
         .on_hover((over, cx) => {
           if (over) this.hovered = task.key; else if (this.hovered === task.key) this.hovered = null;
           cx.notify();
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); menu(false); })
-        .border_l(2).border_color(on ? t.accent : t.background)
         .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => {
           this.picked = task.key;
@@ -295,16 +401,26 @@ export default class Tasks extends View {
         .child(h_flex().h(22).gap(8).items_center()
           .child(div().w(10).flex_none().flex().justify_center().child(mark(task)))
           .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().child(task.title))
+          .when(kids > 0, (el) => el.child(h_flex().id(`fold-${task.key}`).flex_none().h(20).px(5).gap(3).items_center().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
+            .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(folded ? "Show its subtasks" : "Hide its subtasks").on_mouse_down("left", stop)
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              if (folded) this.closedParents.delete(task.key); else this.closedParents.add(task.key);
+              localStorage.setItem("closedParents", JSON.stringify([...this.closedParents]));
+              cx.notify();
+            })
+            .child(String(kids)).child(svg(ICON(folded ? "chevron-right" : "chevron-down")).size(10))))
           .when(Boolean(act) && !act[1], (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(act[0])))
           .when(Boolean(act?.[1]), (el) => el.child(h_flex().id(`act-${task.key}`).flex_none().h(20).px(7).gap(3).items_center().rounded(5).border_1().border_color(t.border)
             .bg(t.raised).text_size(11.5).font_medium().cursor_pointer().hover((st) => st.border_color(t.accent)).on_mouse_down("left", stop)
             .on_click((_e, cx) => { cx.stop_propagation(); act[1](); })
             .child(act[0]).when(act[0] === "Move", (el) => el.child(svg(ICON("chevron-down")).size(10).text_color(t.dim))))))
         .child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
-          .child(div().flex_1().min_w(0).truncate().child(who))
+          .child(div().id(`who-${task.key}`).flex_1().min_w(0).truncate().tooltip(task.agents.map((a) => a.label).join(", ") || who).child(who))
           .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(t[status]).child(AGENT[status])))
+          .when(task.stage === "offline", (el) => el.child(div().flex_none().child(`${task.agents[0].machine} is offline`)))
           // One PR with its state and checks; several with a mark each (checks while open, else the state).
-          .children(prs.slice(0, 2).map((pr) => h_flex().flex_none().gap(4).child(`#${pr.number}`)
+          .children(prs.slice(0, 2).map((pr) => h_flex().id(`prn-${task.key}-${pr.number}`).flex_none().gap(4).tooltip(pr.title).child(`#${pr.number}`)
             .children((prs.length === 1 ? prBits(pr).slice(0, 2) : prBits(pr).slice(pr.state === "open" || pr.state === "draft" ? 1 : 0, 2).slice(0, 1))
               .map(([text, tone]) => div().text_color(t[tone]).child(text.replace("checks ", ""))))))
           .when(prs.length > 2, (el) => el.child(div().flex_none().child(`+${prs.length - 2}`)))
@@ -318,15 +434,19 @@ export default class Tasks extends View {
     const rows = [];
     STAGES.forEach(([id, name], n) => {
       const list = shown.filter((x) => x.stage === id), folded = Boolean(this.folded[id]);
-      rows.push({ el: h_flex().id(`stage-${id}`).flex_none().px(12).pt(10).pb(4).gap(7).items_center().text_size(12).cursor_pointer()
-        .when(n > 0, (el) => el.border_t(1).border_color(t.border))
+      // How many of its tasks have an agent of their own waiting for you (a parent is not counted for its children).
+      const waiting = list.filter((x) => x.agents.some((a) => a.status === "blocked")).length;
+      // Offline is there only while something is.
+      if (id === "offline" && !list.length) return;
+      rows.push({ el: h_flex().id(`stage-${id}`).flex_none().h(32).mx(8).mt(n > 0 ? 6 : 8).mb(2).px(8).gap(7).items_center().rounded(8).text_size(12.5).cursor_pointer().bg(t.raised)
         .on_click((_e, cx) => { this.folded[id] = !folded; localStorage.setItem("folded", JSON.stringify(this.folded)); cx.notify(); })
         .child(svg(ICON(folded ? "chevron-right" : "chevron-down")).size(11).flex_none().text_color(t.dim))
-        .child(dot(STAGE_TONE[id])).child(div().font_medium().text_color(t.muted).child(name)).child(badge(list.length)) });
-      if (!folded) for (const task of list) rows.push({ task, el: row(task) });
+        .child(dot(STAGE_TONE[id])).child(div().font_medium().child(name)).child(div().text_color(t.dim).child(String(list.length)))
+        .when(waiting > 0, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(`${waiting} need${waiting === 1 ? "s" : ""} you`))) });
+      if (!folded) for (const task of list) if (!task.parent || !this.closedParents.has(task.parent.key)) rows.push({ task, el: row(task) });
     });
     if (this.reveal && active) {
-      const index = rows.findIndex((r) => r.task === active);
+      const index = rows.findIndex((r) => r.task === active || (r.task && this.closedParents.has(r.task.key) && r.task.children.includes(active)));
       if (index >= 0) this.scroll.scroll_to_item(index);
       this.reveal = false;
     }
@@ -368,20 +488,26 @@ export default class Tasks extends View {
     const property = (name, value) => h_flex().gap(10).text_size(12).child(div().flex_none().text_color(t.dim).child(name))
       .child(div().flex_1().min_w(0).truncate().text_right().child(value));
 
-    const start = !item ? [] : [ui.starting.has(task.key) ? action("starting", "starting…", null)
-      : action("start", task.agents.length ? "Start another" : "Start work", () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item } }))];
+    // With one agent, linking it to a task is offered in the heading; with several, by a right click on one.
+    const start = [
+      ...(task.agents.length === 1 ? [action("link", "Link to task…", () => linkTo(task.agents[0]))] : []),
+      ...(!item ? [] : [ui.starting.has(task.key) ? action("starting", "starting…", null)
+        : action("start", task.agents.length ? "Start another" : "Start work", () => openOverlay({ mod: "cc-start", kind: "dialog", width: 600, props: { item } }))]),
+    ];
     // With several agents, the one of the pane you are in (else of the tab you are in) is marked as the list marks
     // the active task.
     const mine = task.agents.length > 1 && (task.agents.find((a) => a.address === ui.at?.terminal) ?? task.agents.find((a) => a.tab === ui.at?.tab));
-    const agentRows = task.agents.map((a) => h_flex().id(`ag-${task.key}-${a.address}`).flex_none().pl(10).pr(12).py(4).gap(8).items_center().cursor_pointer()
-      .border_l(2).border_color(a === mine ? t.accent : t.background)
+    const agentRows = task.agents.map((a) => h_flex().id(`ag-${task.key}-${a.address}`).flex_none().mx(8).px(4).py(4).gap(8).items_center().rounded(7).cursor_pointer()
       .when(a === mine, (el) => el.bg(t.selected)).when(a !== mine, (el) => el.hover((st) => st.bg(t.hover)))
-      .on_click(() => ui.go(a))
-      .child(div().w(10).flex_none().flex().justify_center().child(a.status === "working" ? svg(ICON("spinner")).size(10).text_color(t.working).spin(900) : ui.dot(a.status === "idle" ? "dim" : a.status)))
+      .on_click(() => ui.go(a)).on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); linkTo(a); })
+      .tooltip([a.label, a.spaceName, a.branch, a.link && `linked to ${a.link} by hand`].filter(Boolean).join(" · "))
+      .child(div().w(10).flex_none().flex().justify_center().child(a.offline ? ui.dot("unknown")
+        : a.status === "working" ? svg(ICON("spinner")).size(10).text_color(t.working).spin(900) : ui.dot(a.status === "idle" ? "dim" : a.status)))
       .child(div().flex_none().max_w(190).truncate().child(a.label))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child([a.spaceName, a.branch].filter(Boolean).join(" · ")))
       .when(Boolean(a.pr), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(`#${a.pr.number}`)))
-      .child(div().flex_none().text_size(11.5).text_color(a.status === "blocked" ? t.blocked : a.status === "done" ? t.done : t.dim).child(AGENT[a.status] ?? a.status)));
+      .child(div().flex_none().text_size(11.5).text_color(a.offline ? t.dim : a.status === "blocked" ? t.blocked : a.status === "done" ? t.done : t.dim)
+        .child(a.offline ? AGENT.offline : AGENT[a.status] ?? a.status)));
     const properties = [
       item?.state && ["State", item.state], item?.project && ["Project", item.project], item?.cycle && ["Cycle", item.cycle],
       item?.repo && ["Repo", item.repo], item?.author && ["Author", item.author],
@@ -396,21 +522,40 @@ export default class Tasks extends View {
           .when(Boolean(item), (el) => el.child(ui.icon("cc-open-issue", "mods/cc-tasks/open.svg", `Open in ${SOURCE[item.provider]}`, () => ui.browse(item.url)))))
         .when(Boolean(item), (el) => el.child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .child(ui.key(item, "accent")).child([item.provider === "review" ? "Review requested" : SOURCE[item.provider], item.project].filter(Boolean).join(" · "))))
+        // Its parent, which it stands with; a task with children of its own can't have one.
+        .when(!task.children.length, (el) => el.child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
+          .when(Boolean(task.parent), (el) => el.child("Part of").child(h_flex().id(`parent-${task.key}`).flex_1().min_w(0).gap(6).cursor_pointer()
+            .tooltip([task.parent.item && label(task.parent.item), task.parent.title].filter(Boolean).join(" "))
+            .hover((st) => st.opacity(0.75)).on_click((_e, cx) => { this.picked = task.parent.key; cx.notify(); })
+            .when(Boolean(task.parent?.item), (el) => el.child(div().flex_none().text_color(t.accent).child(label(task.parent.item))))
+            .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(task.parent?.title ?? ""))))
+          .when(!task.parent, (el) => el.child(div().flex_1()))
+          .child(action("parent", task.parent ? "Change parent…" : "Set parent…", () => parentOf({ key: task.key, title: task.title, current: task.parent?.key ?? "" })))))
         .child(v_flex().px(10).py(8).gap(7).rounded(8).bg(t.raised).text_size(12)
           .child(h_flex().gap(8).items_center()
             .child(ui.dot(STAGE_TONE[task.stage])).child(div().font_medium().child(stage?.[1] ?? task.stage))
+            .when(Boolean(task.needsYou), (el) => el.child(div().text_color(t.blocked).child("needs you")))
             .when(Boolean(pri), (el) => el.child(div().text_color(t[pri[1]]).child(pri[0])))
             .when(Boolean(when), (el) => el.child(div().text_color(t[when.tone]).child(when.label))))
           .children(prs.map((pr) => h_flex().id(`pr-${task.key}-${pr.number}`).gap(7).items_center().cursor_pointer().hover((st) => st.opacity(0.75)).on_click(() => ui.browse(pr.url))
+            .tooltip(`#${pr.number} ${pr.title}`)
             .child(svg(ICON("git-compare")).size(11).flex_none().text_color(t.dim)).child(div().flex_none().text_color(t.muted).child(`PR #${pr.number}`))
             .children(ui.prBits(pr).map(([text, tone]) => div().flex_none().text_color(t[tone]).child(text)))
             .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(item?.provider === "review" ? `by ${pr.author}` : pr.title))))
+          .when(Boolean(task.parent), (el) => el.child(div().text_color(t.dim).child("It stands where its parent does.")))
           .when(Boolean(task.movable), (el) => el.child(h_flex().gap(6).items_center().text_color(t.dim).child("Move to")
             .children(STAGES.filter(([id]) => MANUAL.includes(id)).map(([id, name]) => {
               const on = task.stage === id;
               return div().id(`mv-${task.key}-${id}`).px(7).py(2).rounded(5).border_1().border_color(on ? t.accent : t.border).text_color(on ? t.accent : t.muted)
                 .cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => { setStage(task.key, id, new Set(tasks.map((x) => x.key))); cx.notify(); }).child(name);
             }))))))
+      .when(task.children.length > 0, (el) => el.child(section("subtasks", "Subtasks", task.children.length, [],
+        task.children.map((child) => h_flex().id(`sub-${child.key}`).flex_none().mx(8).px(4).py(4).gap(8).items_center().rounded(7).cursor_pointer().tooltip(child.title)
+          .hover((st) => st.bg(t.hover)).on_click((_e, cx) => { this.picked = child.key; cx.notify(); })
+          .child(div().w(10).flex_none().flex().justify_center().child(ui.mark(child)))
+          .child(div().flex_1().min_w(0).truncate().child(child.title))
+          .when(child.agents.length > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${child.agents.length} agent${child.agents.length === 1 ? "" : "s"}`)))
+          .when(Boolean(child.item), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(label(child.item))))), true)))
       .child(section("agents", "Agents", task.agents.length, start,
         agentRows.length ? agentRows : [div().px(12).child(hint("No agent is on this yet."))], true))
       .child(section("notes", "Notes", null,
