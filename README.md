@@ -2,8 +2,8 @@
 
 [Herdr](https://herdr.dev)'s own layout with one thing added: a **Tasks** sidebar on the right. It lists your Linear
 and Jira issues, the GitHub issues assigned to you, the pull requests that ask for your review and every agent that
-works on none of those, as one list in five stages: **In progress**, **In review**, **Ready**, **Merged** and
-**To do**. The task of the pane you are in is marked and scrolled to. Click a task for its details: its agents,
+works on none of those, as one list in stages: **In progress**, **In review**, **Ready**, **Shipped** and
+**To do**, plus **Offline** while a machine with agents can't be reached. The task of the pane you are in is marked and scrolled to. Click a task for its details: its agents,
 its branch's pull request, your notes and a summary of the agent's work.
 
 ![Command Center: the task list](preview.png)
@@ -29,6 +29,11 @@ it installed itself (marked `.cc-managed`), removes the mods earlier versions sh
 Tasks) for this layout in `keys.json`, leaving a key you already use. The layout starts with the choices you made
 for Herdr's own layout in Settings > Look.
 
+Herdr starts Cursor as `agent`, a name the `grok-build` cask also installs for Grok. Where `agent` is Grok, the
+installer points Cursor at `cursor-agent` in `~/.config/herdr-app/programs.json`, so Cursor is offered only when it
+is installed, in Start and in Herdr's own new-tab menu (where it then shows as not installed). An entry you wrote
+for Cursor yourself is left alone, and `--uninstall` removes the installer's.
+
 The layout uses `catppuccin-latte` in light mode and Herdr's `graphite` in dark mode. Themes are terminal palettes
 (`themes/<name>.json`), installed into `themes/` next to your own. One you edited is kept as
 `<name>.json.before-command-center` when the installer replaces it, and `--uninstall` only deletes theme files
@@ -44,6 +49,23 @@ still byte-for-byte the ones it copied.
 | Review | open PRs that ask for your review (`gh`) | its checkout has the PR's repo as a remote and its branch is the PR's |
 | Agent | every other agent | one task per tab |
 
+An agent can also be linked to a task by hand, whatever its branch. In a task's details, **Link to task…** in the
+Agents heading (or a right click on an agent when there are several) opens a search box over your tasks: type a key
+or some of the title, pick one with ↑ ↓ and Enter or a click. "By its branch" undoes the link and "No task" keeps
+the agent on its own. In the list, a right click on an agent that has no task offers the same. The link is the
+terminal's `cc.task` label, so it lasts as long as the agent does and an agent can set it itself:
+
+```sh
+hc label $HC_TERMINAL_ID cc.task=SC-1234   # or fiber#931, or none; cc.task= removes it
+```
+
+An agent with no task can get a new ticket instead: **Create ticket…** in its details' Agents heading, or
+**Create a ticket…** in its right-click menu. The dialog drafts a title and description from the agent's transcript
+(one Haiku run, 10–30 s, Claude Code and pi only), which you can change or have drafted again. Pick Linear and a
+team, or Jira with a project and issue type, and press Create: the ticket is made assigned to you, and the agent
+is linked to it. Nothing is sent before you press Create. A Jira ticket made this way shows in the sidebar even
+outside your sprint, as does any Jira key an agent is linked to by hand.
+
 A task's pull requests are the newest one from each of its agents' branches, in any GitHub repo the checkout has as
 a remote (so a fork's PR in its upstream is found), whoever opened it; and for an issue, any of your 50 most recent
 PRs from a branch named after it, unless it was closed without merging. Each shows its number, Draft / Open /
@@ -52,12 +74,12 @@ Merged, checks, and review state.
 The sidebar shows one view at a time, picked in its header:
 
 - **Tasks**, the list. Each task is two lines: its title, then who is on it, what needs you ("needs you",
-  "finished"), its PR, priority and due date, and its key. The task of the pane you are in has an accent bar, and
+  "finished"), its PR, priority and due date, and its key. The task of the pane you are in is highlighted, and
   the list scrolls to it when you move to another pane. Click a task's key (`SC-1234`, `docs#57`) to open the issue
   or PR in the browser; click anywhere else on the task to open its details. The search box filters by key or text.
-  With the pointer on a task, a button shows at its top right: **Move** for one In review, Ready or Merged (pick
+  With the pointer on a task, a button shows at its top right: **Move** for one In review, Ready or Shipped (pick
   the stage to move it to), **Start** for one To do. A right click on a task opens a menu with the same stages,
-  and for an issue or PR, Start and Open in the browser.
+  and for an issue or PR, Start and Open in the browser; for an agent on no task, Link to a task.
 - **Details**, one task: where it stands and its PR (click it to open it), then sections you can fold: Agents
   (click one to go to its terminal; **Start work** is here), Notes, Summary, Description and Properties. It shows
   the task you clicked, and when you move to another pane, that pane's task. Opening a task's details brings its
@@ -68,20 +90,31 @@ The pills under the header filter the list: **Linear**, **Jira**, **GitHub** (is
 branch has a PR) and **No task** (agents with neither an issue nor a PR), each with its count. With none on,
 everything shows; a source that is turned off has no pill.
 
-The workflow the stages follow: start a task with an agent, review what it did, mark it ready, get its PR merged.
+The workflow the stages follow: start a task with an agent, review what it did, mark it ready, get it shipped.
 
 | Stage | A task is there when |
 |---|---|
-| In progress | one of its agents is working |
-| In review | it has agents and none is working: they need your input, are idle, or have finished |
+| In progress | one of its agents needs you (those come first, marked "needs you") or is working |
+| In review | it has agents, and they are idle or have finished |
 | Ready | you put it there |
-| Merged | you put it there |
+| Shipped | you put it there |
+| Offline | all its agents are on a machine that can't be reached now (shown only then, before To do) |
 | To do | it has no agent |
 
-Open the details of a task that isn't In progress or To do and pick **In review**, **Ready** or **Merged** under
+Open the details of a task that isn't In progress or To do and pick **In review**, **Ready** or **Shipped** under
 "Move to". Ready
-and Merged stay as you set them: a working agent shows the task In progress meanwhile, and it stays Merged after
-its tab is closed. A PR's state moves nothing by itself; it is shown on the task for you to act on.
+and Shipped hold until one of the task's agents works again: the task is then In progress, and when the agent
+stops it is back In review, since there is something new to review. A task stays where you put it after its agents'
+tabs are closed. A PR's state moves nothing by itself; it is shown on the task for you to act on.
+
+A task can be given a parent: **Set parent…** in its details or in its right-click menu opens the same search box
+over your tasks. There are two levels at most, so a task with children can't have a parent and a child can't be
+one. Children are listed under their parent, indented, and stand in the stage it is in; each child's dot still shows
+its own state, from its own agents: working, needs you, to do. A child whose agents have stopped shows its parent's
+In review, Ready or Shipped. The parent's stage comes
+from the agents of the whole family, its own and its children's, and Ready or Shipped is set on the parent. The
+number at the end of a parent's row folds and unfolds its children; a parent's details list them under Subtasks,
+and a child's details name its parent.
 
 A task its tracker calls done (or cancelled) is not listed, nor are the agents on its branch; the same goes for a
 task whose key is in settings' `ignore`. An agent that is a
@@ -98,8 +131,10 @@ show or hide", "Tasks: refresh" and "Tasks: settings".
 - the repo (the repos open in Herdr, then every repo under `repoRoots`; a GitHub task suggests its own), and a new
   worktree or a new tab in the repo;
 - the agent: any agent Herdr knows is installed, or a shell;
-- the model: typed, or one of Claude Code's `fable`, `opus`, `sonnet`, `haiku`. It is passed as `--model`; empty
-  means the agent's default. The last one is remembered per agent;
+- the model: typed, or one of the models listed for that agent in settings' `models` (Claude Code's `fable`,
+  `opus`, `sonnet`, `haiku` unless you change them). It is passed as `--model`; empty means the agent's default.
+  The last one is remembered per agent. OpenCode takes a model only in its minimal interface, so with a model it
+  starts as `opencode mini --model …`;
 - for Claude Code, plan mode, auto mode or ask first;
 - anything to add to the first message;
 - for Linear and Jira, whether to move the issue to In Progress.
@@ -154,11 +189,31 @@ than `cc-sync` see only whether a source is ready.
 |---|---|---|
 | `repoRoots` | `null` | folders Start lists repos from, three levels deep; `null`: the parent folders of the repos open in Herdr |
 | `ignore` | `[]` | tasks to leave out of the sidebar, by key as it shows them: `["SC-1234", "fiber#931"]` |
+| `models` | `{ "claude": ["fable", "opus", "sonnet", "haiku"] }` | the models Start offers for an agent, by its name in the dialog (`"Claude Code"`, `"pi"`) or its key; add agents as you need: `"pi": ["openai-codex/gpt-6.1-sol"]` |
+| `create` | `{ "linear": { "team": "" }, "jira": { "project": "", "type": "Task" } }` | where Create ticket starts from; empty: what you used last, and for Jira the project most of your sprint is in |
+| `ai` | see below | which agent writes summaries, ticket drafts and first messages, with which model and effort |
 | `notes.editor` | `"nvim"` | the command and arguments; the file goes last |
 | `worktree.setup` | `git-wta --setup "$ROOT_WORKTREE_PATH" .` | see Worktree setup |
 | `github` | `{ "enabled": true, "everyMin": 3, "reviews": "direct" }` | `"reviews": "all"` adds your teams' review requests |
 | `linear` | `{ "enabled": true, "everyMin": 15, "apiKey": "" }` | a personal API key (linear.app → Settings → Security & access) |
 | `jira` | `{ "enabled": true, "everyMin": 15, "site": "", "email": "", "apiToken": "", "jql": … }` | an API token from id.atlassian.com → Security |
+
+`ai` has one entry per thing written for you, each `{ "agent", "model", "effort" }`:
+
+```json
+"ai": {
+  "summary": { "agent": "claude", "model": "haiku", "effort": "" },
+  "ticket": { "agent": "claude", "model": "haiku", "effort": "" },
+  "prompt": { "agent": "", "model": "", "effort": "" }
+}
+```
+
+`summary` is a task's summary, `ticket` the title and description Create ticket drafts, and `prompt` the first
+message of an agent you Start. `prompt` has no agent at first, and then the issue is sent as it is; name one and
+that agent writes the message from the issue instead (10–30 s more before the space opens). `agent` is `claude`,
+`pi` or `opencode`, run once without tools; `model` and `effort` are as that agent names them (`--model` and
+`--effort` for Claude Code, `--model` and `--thinking` for pi, `provider/model#variant` for OpenCode), empty for
+its default.
 
 Jira's `jql` defaults to `assignee = currentUser() AND sprint in openSprints() ORDER BY rank ASC`; use
 `sprint in openSprints() ORDER BY rank ASC` for the whole team's sprint. A source that is on but has no token says
@@ -176,8 +231,9 @@ mentioned there only once the list is two intervals old.
 
 `node --test test/` runs the tests of how tasks are built and staged (`mods/cc-tasks/tasks.js`).
 
-Neither Linear, Jira nor GitHub reads go through Claude or cost anything. Moving an issue to In Progress (one Linear
-`issueUpdate`, or the Jira workflow transition to the first started status) happens only when you tick it in Start.
+Neither Linear, Jira nor GitHub reads go through Claude or cost anything. Two things write to a tracker, each only
+when you ask: moving an issue to In Progress (one Linear `issueUpdate`, or the Jira workflow transition to the first
+started status) when you tick it in Start, and Create ticket (Linear `issueCreate`, or Jira `POST /issue`).
 
 ## Credits
 
