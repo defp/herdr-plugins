@@ -160,12 +160,15 @@
     }
   },
   "settings": {
-    "demo": true
+    "demo": true,
+    "gitlab": { "enabled": true, "everyMin": 15, "host": "gitlab.example.com" },
+    "github": { "enabled": true, "everyMin": 3, "reviews": "direct" },
+    "feishu": { "enabled": true, "everyMin": 15 }
   },
   "shared": {
-    "cc.linear": {
+    "cc.feishu": {
       "at": 300,
-      "issues": [
+      "tasks": [
         {
           "identifier": "ENG-412",
           "title": "Retry webhook deliveries with backoff",
@@ -173,10 +176,10 @@
           "state": "In Progress",
           "stateType": "started",
           "priority": 2,
-          "url": "https://linear.app/acme/issue/ENG-412",
+          "url": "https://feishu.example.com/task/ENG-412",
           "branchName": "eng-412-retry-webhooks",
           "project": "Platform",
-          "provider": "linear",
+          "provider": "feishu",
           "labels": [
             {
               "name": "backend",
@@ -195,10 +198,10 @@
           "state": "In Progress",
           "stateType": "started",
           "priority": 1,
-          "url": "https://linear.app/acme/issue/ENG-431",
+          "url": "https://feishu.example.com/task/ENG-431",
           "branchName": "eng-431-rate-limit",
           "project": "Platform",
-          "provider": "linear",
+          "provider": "feishu",
           "labels": [
             {
               "name": "backend",
@@ -213,10 +216,10 @@
           "state": "In Review",
           "stateType": "started",
           "priority": 3,
-          "url": "https://linear.app/acme/issue/ENG-405",
+          "url": "https://feishu.example.com/task/ENG-405",
           "branchName": "eng-405-notification-settings",
           "project": "Web",
-          "provider": "linear"
+          "provider": "feishu"
         },
         {
           "identifier": "ENG-377",
@@ -225,10 +228,10 @@
           "state": "In Review",
           "stateType": "started",
           "priority": 3,
-          "url": "https://linear.app/acme/issue/ENG-377",
+          "url": "https://feishu.example.com/task/ENG-377",
           "branchName": "eng-377-resumable-backfill",
           "project": "Data",
-          "provider": "linear"
+          "provider": "feishu"
         },
         {
           "identifier": "ENG-440",
@@ -237,11 +240,11 @@
           "state": "Todo",
           "stateType": "unstarted",
           "priority": 2,
-          "url": "https://linear.app/acme/issue/ENG-440",
+          "url": "https://feishu.example.com/task/ENG-440",
           "branchName": "eng-440-audit-export",
           "project": "Platform",
           "description": "Admins need to download the audit log for compliance reviews. CSV, filtered by date range and actor.",
-          "provider": "linear",
+          "provider": "feishu",
           "labels": [
             {
               "name": "compliance",
@@ -264,10 +267,10 @@
           "state": "Todo",
           "stateType": "unstarted",
           "priority": 4,
-          "url": "https://linear.app/acme/issue/ENG-442",
+          "url": "https://feishu.example.com/task/ENG-442",
           "branchName": "eng-442-flaky-coupon-test",
           "project": "Web",
-          "provider": "linear",
+          "provider": "feishu",
           "labels": [
             {
               "name": "flaky",
@@ -281,10 +284,10 @@
           "state": "Backlog",
           "stateType": "backlog",
           "priority": 0,
-          "url": "https://linear.app/acme/issue/ENG-450",
+          "url": "https://feishu.example.com/task/ENG-450",
           "branchName": "eng-450-docs-dark-mode",
           "project": "Docs",
-          "provider": "linear",
+          "provider": "feishu",
           "labels": [
             {
               "name": "docs",
@@ -375,13 +378,13 @@
       ]
     },
     "cc.stage": {
-      "linear:ENG-377": "ready",
-      "linear:ENG-405": "shipped"
+      "feishu:ENG-377": "ready",
+      "feishu:ENG-405": "shipped"
     },
     "cc.parents": {
-      "linear:ENG-442": "linear:ENG-440",
-      "github:acme/docs#57": "linear:ENG-440",
-      "linear:ENG-431": "linear:ENG-412"
+      "feishu:ENG-442": "feishu:ENG-440",
+      "github:acme/docs#57": "feishu:ENG-440",
+      "feishu:ENG-431": "feishu:ENG-412"
     }
   }
 }

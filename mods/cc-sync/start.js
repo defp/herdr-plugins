@@ -5,14 +5,13 @@
 import { exec, run, spaces, shared, setShared, appHome, notify } from "herdr";
 import { SETUP_DONE, ok, tilde, repoOf, remotesOf, worktreesRoot, setupArgv } from "./git.js";
 import { copyText } from "./clipboard.js";
-import { fullIssue as linearIssue } from "./linear.js";
 import { fullIssue as githubIssue } from "./github.js";
 import { fullIssue as gitlabIssue } from "./gitlab.js";
 
 const JOBS = "cc.start.jobs";
 // A job left in shared state this long waited for cc-sync to be mounted (another layout): the person has moved on.
 const JOB_TTL = 60 * 60_000;
-const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", feishu: "Feishu" };
+const SOURCE = { gitlab: "GitLab", github: "GitHub", feishu: "Feishu" };
 
 const jobs = () => shared(JOBS) ?? [];
 // Slashes in the branch become dashes, as the shipped worktree mod names its folders.
@@ -54,7 +53,7 @@ async function firstMessage(item, settings) {
   }
   const source = SOURCE[item.provider] ?? "the tracker";
   const head = `Work on ${item.identifier}: ${item.title}\n${item.url}`;
-  const tail = `Keep notes on your plan, decisions and assumptions as you go. When done, open a PR ${item.provider === "github" ? `that closes #${item.number}` : `titled "${item.identifier}: …"`} and stop.`;
+  const tail = `Keep notes on your plan, decisions and assumptions as you go. When done, stop.`;
   // A Feishu task has no description to read through the CLI: its title and link are all that is copied.
   if (item.provider === "feishu")
     return [head, `Read the task in ${source} for its description and attachments.`, tail].join("\n\n");
@@ -62,8 +61,7 @@ async function firstMessage(item, settings) {
   try {
     full = settings.demo ? { description: item.description ?? "", comments: [] }
       : item.provider === "github" ? await githubIssue(item)
-      : item.provider === "gitlab" ? await gitlabIssue(settings.gitlab, item)
-      : await linearIssue(settings.linear.apiKey, item.identifier);
+      : await gitlabIssue(settings.gitlab, item);
   } catch {}
   if (!full) {
     const start = (item.description ?? "").trim();
@@ -98,7 +96,7 @@ function agentArgv({ key, run }, { mode, model, message }) {
 export class StartJobs {
   constructor() { this.running = false; }
 
-  // Call often (every few seconds). `host` is cc-sync: its settings, and moveIssue for "Move to In Progress".
+  // Call often (every few seconds). `host` is cc-sync: its settings.
   check(cx, host) {
     if (this.running) return;
     const stale = jobs().filter((j) => Date.now() - (j.at ?? 0) > JOB_TTL);
@@ -155,7 +153,6 @@ export class StartJobs {
     const space = job.where === "tab" && spaces().find((s) => s.id === job.space);
     if (space) run("tab.new", { space: space.id, name: job.name, folder, argv, focus: false });
     else run("space.new", { folder, tab: job.name, argv, focus: false });
-    if (job.move) host.moveIssue(cx, item);
     let made = space || null;
     for (let i = 0; i < 20 && !made; i++) {
       await cx.sleep(50);

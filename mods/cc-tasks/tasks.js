@@ -19,7 +19,7 @@ const inRepo = (wanted, slugs) => Boolean(wanted) && [].concat(slugs ?? []).some
 // As cc-sync keys "cc.repos".byCwd: a remote space's folders are another machine's.
 export const repoKey = (cwd, machine) => (machine ? `${machine}:${cwd}` : cwd);
 
-// Whether a branch is work on the item. Linear: the issue's own branch name, or its key as a whole word
+// Whether a branch is work on the item. A task with a key: its own branch name, or its key as a whole word
 // (sc-12 is not in sc-123-fix). GitHub and GitLab issues: the number leading the branch (12-fix, gh-12-fix,
 // me/12-fix) in that repo. Reviews: the PR's head branch in that repo.
 export function onBranch(item, branch, slugs) {
@@ -33,7 +33,7 @@ export function onBranch(item, branch, slugs) {
 
 // What the filter pills go by. An agent that is its own task counts as GitHub's once its branch has a PR; "none" is
 // an agent with neither an issue nor a PR.
-export const FILTERS = [["gitlab", "GitLab"], ["linear", "Linear"], ["github", "GitHub"], ["feishu", "Feishu"], ["none", "No task"]];
+export const FILTERS = [["gitlab", "GitLab"], ["github", "GitHub"], ["feishu", "Feishu"], ["none", "No task"]];
 export const sourceOf = (task) => task.item ? (task.item.provider === "review" ? "github" : task.item.provider) : task.pr ? "github" : "none";
 
 // A task's key as the sidebar shows it: ENG-412 as it is, a GitHub issue or PR as repo#12.
@@ -64,21 +64,17 @@ function stageOf(agents, chosen) {
 }
 
 // Where a task's notes and summary live, in the repo of its first local agent: <repo>/.agents/tasks/<ISSUE>.md for an
-// issue or PR, else <space>.md with a "## <tab>" section. null without such an agent. A branch named after an issue
-// that is no longer listed (finished, or out of the sprint) keeps that issue's file: `teams` are the known key
-// prefixes ("eng", "sc").
-function notesOf(task, teams) {
+// issue, a Feishu task or a PR, else <space>.md with a "## <tab>" section. null without such an agent.
+function notesOf(task) {
   const lead = task.agents.find((a) => !a.machine && a.repo?.root);
   if (!lead) return null;
   const { item } = task, base = { root: lead.repo.root, agent: lead };
-  if (item?.provider === "linear" || item?.provider === "feishu")
+  if (item?.provider === "feishu")
     return { ...base, key: item.identifier, file: `${item.identifier}.md`, section: null, heading: `${item.identifier}: ${item.title}` };
   if (item) {
     const key = `${slug(item.repo.split("/").pop())}-${item.number}`;
     return { ...base, key, file: `${key}.md`, section: null, heading: `${item.identifier}: ${item.title}` };
   }
-  const m = teams.length ? (lead.branch ?? "").toLowerCase().match(new RegExp(`(?:^|[^a-z0-9])(${teams.join("|")})-(\\d+)`)) : null;
-  if (m) { const id = `${m[1].toUpperCase()}-${m[2]}`; return { ...base, key: id, file: `${id}.md`, section: null, heading: id }; }
   return { ...base, key: `${slug(lead.spaceName)}--${slug(lead.tabName)}`, file: `${slug(lead.spaceName)}.md`, section: lead.tabName, heading: lead.spaceName };
 }
 
@@ -86,7 +82,7 @@ const URGENCY = { blocked: 0, done: 1, working: 2, idle: 3 };
 const rank = (task, agents = task.agents) => [Math.min(4, ...agents.map((a) => (a.offline ? 4 : URGENCY[a.status] ?? 3))), task.item ? task.item.priority || 5 : 6, task.item?.dueDate || "9"];
 const byRank = (a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || String(a.rank[2]).localeCompare(String(b.rank[2]));
 
-// data: { gitlab, linear, github, feishu, repos, chosen, ignore, parents } from shared state; live: { agents,
+// data: { gitlab, github, feishu, repos, chosen, ignore, parents } from shared state; live: { agents,
 // panes, spaces, links } from Herdr, where `offline` names the machines that can't be reached now. links: { <agent's
 // address>: <task key> }, from the terminals' `cc.task` label: that agent belongs to that task whatever its branch,
 // or with "none" to no task but its own.
@@ -96,12 +92,11 @@ export function buildTasks(data, live) {
   const ignore = (Array.isArray(data.ignore) ? data.ignore : []).map((key) => String(key).trim().toLowerCase());
   const ignored = (item) => Boolean(item) && ignore.some((key) => named(item, key));
   // Anything without a provider and key is not ours: shared state can still hold what an older version saved.
-  const items = [...(data.gitlab?.issues ?? []), ...(data.linear?.issues ?? []), ...(data.feishu?.tasks ?? []),
+  const items = [...(data.gitlab?.issues ?? []), ...(data.feishu?.tasks ?? []),
     ...(gh.issues ?? []), ...(gh.reviews ?? [])]
     .filter((item) => item?.provider && item.identifier);
   // An open PR before a merged one, when a branch has had both.
   const prs = [...(gh.prs ?? [])].sort((a, b) => Number(b.state === "open" || b.state === "draft") - Number(a.state === "open" || a.state === "draft"));
-  const teams = [...new Set(items.filter((i) => i.provider === "linear").map((i) => esc(i.identifier.split("-")[0].toLowerCase())))];
   const tasks = items.map((item) => ({ key: `${item.provider}:${item.identifier}`, item, title: item.title, agents: [] }));
   const own = new Map();
 
@@ -138,29 +133,23 @@ export function buildTasks(data, live) {
     task.prs = found.filter((p, n) => found.findIndex((q) => q.url === p.url) === n)
       .sort((a, b) => PR_ORDER.indexOf(a.state) - PR_ORDER.indexOf(b.state) || b.number - a.number);
     task.pr = task.prs[0] ?? null;
-    Object.assign(task, stageOf(agents, data.chosen?.[task.key]), { notes: notesOf(task, teams), rank: rank(task), parent: null, children: [] });
+    Object.assign(task, stageOf(agents, data.chosen?.[task.key]), { notes: notesOf(task), rank: rank(task), parent: null, children: [] });
     return task;
   // A finished issue goes, and the agents on its branch with it; so does one you ignore.
   }).filter((task) => !finished(task.item) && !ignored(task.item)).sort(byRank);
 
-  // A task's parent is the one its tracker gives it (Linear's parent issue), when that one is listed too; else the
-  // one chosen here, data.parents:
-  // { <child's key>: <parent's key> }. Two levels at most: a task that is someone's parent is nobody's child. A parent stands where the agents of the whole family put it (its own and its children's), with its own
-  // Ready or Shipped; its children stand with it, right after it in the list, each still marked by its own agents.
+  // A task's parent is the one chosen here, data.parents: { <child's key>: <parent's key> }. Two levels at most: a
+  // task that is someone's parent is nobody's child. A parent stands where the agents of the whole family put it (its
+  // own and its children's), with its own Ready or Shipped; its children stand with it, right after it in the list,
+  // each still marked by its own agents.
   const byKey = new Map(all.map((task) => [task.key, task]));
-  const chosen = { ...(data.parents ?? {}) }, tracked = new Set();
-  for (const task of all) {
-    const parent = task.item?.parent && byKey.get(`${task.item.provider}:${task.item.parent}`);
-    if (parent) { chosen[task.key] = parent.key; tracked.add(task.key); }
-  }
+  const chosen = { ...(data.parents ?? {}) };
   const pairs = Object.entries(chosen).filter(([child, parent]) => child !== parent && byKey.has(child) && byKey.has(parent));
   const parents = new Set(pairs.map(([, parent]) => parent));
   for (const [childKey, parentKey] of pairs) {
     if (parents.has(childKey)) continue;
     const child = byKey.get(childKey), parent = byKey.get(parentKey);
     child.parent = parent;
-    // Whether the tracker says so, or only this sidebar.
-    child.parentTracked = tracked.has(childKey);
     parent.children.push(child);
   }
   for (const parent of all) {

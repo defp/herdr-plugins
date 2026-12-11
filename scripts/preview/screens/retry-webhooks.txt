@@ -1,6 +1,6 @@
 \e[38;5;209m✻\e[0m Welcome back! \e[2m~/code/checkout-api · eng-412-retry-webhooks\e[0m
 
-\e[2m>\e[0m Work on ENG-412: Retry webhook deliveries with backoff. Keep notes as you go; open a PR when done.
+\e[2m>\e[0m Work on ENG-412: Retry webhook deliveries with backoff. Keep notes as you go; stop when done.
 
 \e[32m●\e[0m Read(src/webhooks/deliver.ts)
   \e[2m└ Read 186 lines\e[0m

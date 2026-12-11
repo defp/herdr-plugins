@@ -9,7 +9,7 @@ const SHELL = { key: "shell", name: "Shell", run: null };
 const MODES = [{ id: "plan", label: "Plan mode" }, { id: "auto", label: "Auto mode" }, { id: "manual", label: "Ask first" }];
 // The models to offer when settings name none: none, so the agent's own default is used.
 const MODELS = {};
-const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", review: "GitHub", feishu: "Feishu" };
+const SOURCE = { gitlab: "GitLab", github: "GitHub", review: "GitHub", feishu: "Feishu" };
 
 const tilde = (p) => p.replace(home(), "~");
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
@@ -24,7 +24,7 @@ async function menuApps() {
   catch { return new Set(); }
 }
 
-// A review is checked out on the PR's own branch; a Linear issue brings its branch name; GitHub and GitLab issues
+// A review is checked out on the PR's own branch; a task with a branch name brings it; GitHub and GitLab issues
 // lead with their number; the rest get one.
 const branchOf = (item) => item.provider === "review" ? item.branch
   : item.branchName || [item.provider === "github" || item.provider === "gitlab" ? item.number : item.identifier.toLowerCase(), slug(item.title)].filter(Boolean).join("-");
@@ -66,7 +66,6 @@ export default class Start extends View {
     this.agent = last.agent ?? "pi";
     this.mode = last.mode ?? "plan";
     this.models = saved("models", {});
-    this.move = item.provider === "linear" && item.stateType !== "started";
     this.agents = [{ key: "pi", name: "pi", run: ["pi"] }, SHELL];
     this.repo = null;
     this.query = "";
@@ -101,7 +100,7 @@ export default class Start extends View {
     localStorage.setItem("last", JSON.stringify({ agent: this.agent, mode: this.mode }));
     localStorage.setItem("models", JSON.stringify(this.models));
     setShared("cc.start.jobs", [...jobs, { id: `${Date.now()}-${key}`, at: Date.now(), item, where: this.where, repoRoot: repo.root, space: repo.space ?? null,
-      branch: branchOf(item), name: `${label(item)} ${shortTitle(item.title)}`, agent: agent?.run ? { key: agent.key, run: agent.run } : null, mode: this.mode, model, extra: this.extra.value().trim(), move: this.move }]);
+      branch: branchOf(item), name: `${label(item)} ${shortTitle(item.title)}`, agent: agent?.run ? { key: agent.key, run: agent.run } : null, mode: this.mode, model, extra: this.extra.value().trim() }]);
     notify({ title: `Starting ${label(item)}`, body: this.where === "worktree" ? `A worktree of ${repo.name} on ${branchOf(item)}` : `A tab in ${repo.name}`, level: "info", timeout: 5000 });
   }
 
@@ -171,11 +170,6 @@ export default class Start extends View {
             .on_click((_e, cx) => { this.models[this.agent] = model === m ? "" : m; this.model.set_value(this.models[this.agent]); cx.notify(); }).child(m))))))
       .child(heading(this.agent === "shell" ? "PROMPT, COPIED WHEN THE SHELL OPENS: THE WHOLE ISSUE, THEN" : "FIRST MESSAGE: THE WHOLE ISSUE, THEN"))
       .child(div().h(76).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background).child(Textarea.new(this.extra).size_full().text_size(12.5)))
-      .when(item.provider === "linear", (el) => el.child(h_flex().id("move").pt(14).gap(8).items_center().cursor_pointer()
-        .on_click((_e, cx) => { this.move = !this.move; cx.notify(); })
-        .child(div().size(14).rounded(3).border_1().border_color(this.move ? t.accent : t.input).bg(this.move ? t.accent : t.background)
-          .text_size(10).text_color(t.accent_foreground).text_center().child(this.move ? "✓" : ""))
-        .child(div().text_size(12.5).child(`Move ${item.identifier} to In Progress`))))
       .child(h_flex().pt(18).gap(8).items_center()
         .child(div().flex_1().text_size(11.5).text_color(t.dim).child("Starts in the background; a toast says when it's ready"))
         .child(button("cs-cancel", "Cancel", false, () => closeOverlay(props().overlay)))

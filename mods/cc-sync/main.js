@@ -1,13 +1,11 @@
 // The layout's background worker, in the 8 px strip under the terminals (always shown, so always running; it draws
-// nothing). It is the only fetcher: GitLab, Linear, GitHub and Feishu go to shared "cc.gitlab", "cc.linear",
-// "cc.github" and "cc.feishu", the repos behind the open terminals to "cc.repos". It also runs Start's jobs and sets
-// up new worktrees.
+// nothing). It is the only fetcher: GitLab, GitHub and Feishu go to shared "cc.gitlab", "cc.github" and "cc.feishu",
+// the repos behind the open terminals to "cc.repos". It also runs Start's jobs and sets up new worktrees.
 
 import { View, div } from "gpui-kit";
-import { spaces, panes, terminals, theme, run, exec, shared, setShared, home, appHome, notify, nextCommand, checking, watchFolder } from "herdr";
+import { spaces, panes, theme, run, exec, shared, setShared, home, appHome, nextCommand, checking, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 import { openIssues as gitlabIssues } from "./gitlab.js";
-import { openIssues, moveToStarted as linearMove } from "./linear.js";
 import { github } from "./github.js";
 import { openTasks as feishuTasks } from "./feishu.js";
 import { withDefaults, loadSettings } from "./settings.js";
@@ -18,7 +16,6 @@ import { CreateJobs } from "./create.js";
 
 const SOURCES = {
   gitlab: { ready: (s) => Boolean(s.gitlab.host), read: async (s) => ({ issues: await gitlabIssues(s.gitlab) }) },
-  linear: { ready: (s) => Boolean(s.linear.apiKey), read: async (s) => ({ issues: await openIssues(s.linear.apiKey) }) },
   github: { ready: () => true, read: (s, branches) => github(s.github.reviews, branches) },
   feishu: { ready: () => true, read: async () => ({ tasks: await feishuTasks() }) },
 };
@@ -165,19 +162,6 @@ export default class Sync extends View {
       }
     }
     return [...out.values()].sort((a, b) => `${a.repo}|${a.branch}`.localeCompare(`${b.repo}|${b.branch}`)).slice(0, 40);
-  }
-
-  // Start asks for this once its job has opened the space.
-  moveIssue(cx, item) {
-    cx.spawn(async (cx) => {
-      try {
-        const state = await linearMove(this.settings.linear.apiKey, item.identifier);
-        notify({ title: `${item.identifier} moved to ${state || "In Progress"}`, level: "success" });
-      } catch (e) {
-        notify({ title: `Couldn't move ${item.identifier}`, body: String(e?.message ?? e).slice(0, 160), level: "warning" });
-      }
-      this.fetch(cx, item.provider);
-    });
   }
 
   // The repo behind every terminal's folder (its checkout, main checkout and GitHub name), which links agents to

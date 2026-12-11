@@ -1,6 +1,6 @@
 # Command Center
 
-Herdr's own layout with a Tasks sidebar on the right: GitLab and Linear issues, Feishu tasks, GitHub issues, PRs that ask
+Herdr's own layout with a Tasks sidebar on the right: GitLab issues, Feishu tasks, GitHub issues, PRs that ask
 for your review and every other agent, as one list in the stages In progress, In review, Ready, Shipped, Offline and
 To do.
 Each task
@@ -22,7 +22,7 @@ a summary of its agent's work.
     icon and a gear. Under it, in `blocked`, one line per problem: a source's error, a source that is on with no
     token, a settings file that doesn't parse.
   - **The list**: a search box (30 px, `raised`), then filter pills with counts (24 px, fully rounded, filled
-    `selected` when on): GitLab, Linear, Feishu, GitHub, No task. Then the groups, as Linear draws them: each under a 32 px
+    `selected` when on): GitLab, GitHub, Feishu, No task. Then the groups: each under a 32 px
     `raised` bar with 8 px corners, 8 px in from the sides: a chevron, a dot in the stage's colour (In progress
     `working`, In review `accent`, Ready `ansi2`, Shipped `ansi5`, Offline `unknown`, To do `dim`), its name and a
     count. Click a heading to fold it. Offline is there only while it has tasks.
@@ -35,10 +35,10 @@ a summary of its agent's work.
     `dim` 11.5 px: who is on it (the tab's name or the agent's title, and the space; "3 agents"; for a task without
     agents its tracker state and project), up to two labels, one fewer for each of a PR and a status on the line (16 px pills: a
     6 px dot in the label's colour (`dim` when it has none), and its name; more as `+2`), "needs you" or "finished", `#88` with the PR's state and a ✓ ✗ … (two PRs as `#88 ✓ #91 ✗`, more as `+1`), Urgent
-    / High, the due date, and at the end its key (`ENG-412`, `docs#57`). The task of the pane you are in has a `selected` background with 8 px corners; rows are 8 px in from
+    / High, the due date, and at the end its key (`SC-1234`, `docs#57`). The task of the pane you are in has a `selected` background with 8 px corners; rows are 8 px in from
     the sides. The agent text and each PR number show their full names in a tooltip.
   - A task being started says "starting…" at the end of its first line. A right click on a task opens a 190 px
-    popup, each part when it applies: Start work… / Start another… and Open in GitLab/Linear/GitHub (or, for
+    popup, each part when it applies: Start work… / Start another… and Open in GitLab/GitHub (or, for
     an agent on no task, Link to a task… and Create a ticket…), Set parent…, then the stages In review, Ready and
     Shipped (a dot, the name, a tick on the current one).
   - **The details**: the mark, the title at 14 px semibold and an open-in-browser icon; the key in `accent` with
@@ -51,16 +51,14 @@ a summary of its agent's work.
     DECISION, ASSUMPTION, YOU SAID, NOT DONE OR RISKY), Description, Properties (name left, value right).
 - **Tasks button**, an 88 px block at the end of the tab row, drawn like `sheet-tabs`' Files and Changes buttons
   (28 px tall, 14 px icon, `selected` while the column shows).
-- **Create ticket**, a 640 px dialog: "Create a ticket for <agent>"; chips GitLab and Linear (those that are
-  on and signed in); for GitLab a Project field typed by hand (`group/project`), for Linear a Team field and a chip
-  per team; a Title
+- **Create ticket**, a 640 px dialog: "Create a ticket for <agent>"; a GitLab chip when it is
+  on and signed in; a Project field typed by hand (`group/project`); a Title
   field; a 270 px Description box; a line saying what happens (or "Drafting from the agent's transcript…",
-  "Creating…", or the error in `blocked`); Draft again, Cancel, Create in GitLab/Linear.
+  "Creating…", or the error in `blocked`); Draft again, Cancel, Create in GitLab.
 - **Start**, a 600 px dialog: the task's key, source and title; WHERE (New worktree | New tab in the repo), a repo
   filter and a 150 px repo list ("open", "suggested"), a line saying the branch and the setup command; AGENT (every
   installed agent, then Shell), for Claude Code Plan mode | Auto mode | Ask first; a Model field and under it a chip per model settings' `models`
-  lists for that agent (none by default, so the agent's own default); a three-row box for anything to add to the first message; "Move … to
-  In Progress" for Linear; Cancel and Start.
+  lists for that agent (none by default, so the agent's own default); a three-row box for anything to add to the first message; Cancel and Start.
 
 ## How it behaves
 
@@ -70,11 +68,9 @@ a summary of its agent's work.
   task comes back In review. It stays after the agents are gone. Otherwise In review with an agent (`idle` or
   `done`), To do without one. A PR's state moves nothing. A group's heading says in `blocked` how many of its
   tasks need you.
-- Parents: the tracker's first (Linear `parent { identifier }`, when that issue is
-  listed), else shared `cc.parents` (`{child's key: parent's key}`), set from "Set parent…" (details, right-click
-  menu) with the link popup listing "No parent" and every task that is nobody's child. A choice between two Linear
-  issues also goes to shared `cc.parent.jobs`, and `cc-sync` sets it there (Linear `issueUpdate` with
-  `parentId`), toasting how it went. Two levels: a task that is a
+- Parents: shared `cc.parents` (`{child's key: parent's key}`), set from "Set parent…" (details, right-click
+  menu) with the link popup listing "No parent" and every task that is nobody's child. It is kept in the sidebar
+  only. Two levels: a task that is a
   parent is nobody's child. A parent's stage, mark and "needs you" come from its family's agents with its own
   Ready or Shipped; children take the parent's stage and can't be moved, but keep their own mark (by their own agents: To do's
   colour without any; with idle ones the parent's In review, Ready or Shipped). A folded parent (kept in `localStorage`)
@@ -84,7 +80,7 @@ a summary of its agent's work.
   agents are all such is Offline, unless you put it in Ready or Shipped.
 - Create ticket: `cc-task.mjs draft` (one run of settings' `ai.ticket` agent, pi by default, over the transcript)
   fills the title and description; Create posts a job to shared `cc.create.jobs`; `cc-sync` creates the issue
-  assigned to you (GitLab `POST /projects/:id/issues` with `assignee_ids`, or Linear `issueCreate`), labels the terminal `cc.task=<key>`, reads the source again
+  assigned to you (GitLab `POST /projects/:id/issues` with `assignee_ids`), labels the terminal `cc.task=<key>`, reads the source again
   and answers in `cc.create.result`, which closes the dialog or shows the error.
 - An issue whose tracker state is completed or cancelled is not listed, and neither are the agents on its branch;
   nor is one whose key (`SC-1234`, `fiber#931` or `owner/fiber#931`, any case) is in settings' `ignore`.
@@ -119,8 +115,8 @@ a summary of its agent's work.
 - `cc-sync` (always shown, so always running; draws `chrome`):
   - `settings.js`: `command-center.json` with defaults; read when it changes (`watchFolder` on the app home) and each
     minute; published without tokens as `cc.settings`.
-  - `gitlab.js`, `linear.js`, `feishu.js`, `github.js` → shared `cc.gitlab` (open issues assigned to you, through glab)
-    then `cc.linear`, `cc.feishu` and `cc.github` (`{issues, at, running, error}`, Feishu `{tasks, …}` and GitHub `{issues, reviews, prs, …}`,
+  - `gitlab.js`, `feishu.js`, `github.js` → shared `cc.gitlab` (open issues assigned to you, through glab)
+    then `cc.feishu` and `cc.github` (`{tasks, at, running, error}` for Feishu, `{issues, reviews, prs, …}` for GitHub,
     one `gh api graphql` request: three searches, and the newest PR of every branch checked out in a terminal, per
     GitHub remote), each on its `everyMin`, or at once on `cc-sync.refresh` / shared `cc.refresh`. A failed read is
     tried again a minute later.
@@ -164,7 +160,6 @@ a summary of its agent's work.
   `--prompt <message>` with a model only under `opencode mini`. Check `--help` before adding one.
 - `exec` has no env option: pass variables with `env NAME=value sh -c …`. The setup's `sh` doesn't know shell
   functions or aliases, so the agent's command must be a program on the PATH.
-- Linear's personal API key goes in `Authorization` with no `Bearer`; GraphQL errors can come with HTTP 200.
 - Feishu needs no token in settings: `lark-cli` keeps its login, and its JSON carries a `_notice` that is ignored.
 - `user-review-requested:@me` is direct requests; `review-requested:@me` includes teams (often dozens).
 - Herdr's `fs/promises` reads only inside HOME and writes only under the app home.
@@ -181,5 +176,5 @@ a summary of its agent's work.
 - Going to another agent's pane moves the highlight there and scrolls it into view; with Details shown, it shows
   that agent's task.
 - ⌘⌥T and the Tasks button hide and show the Tasks column; the gear opens `command-center.json` in a new tab.
-- With a Linear API key, its issues appear within a minute; a branch named
-  after an issue puts its agent under that issue, and its open PR shows there.
+- With Feishu tasks on, they appear within a minute; a branch named
+  after a task puts its agent under that task, and its open PR shows there.

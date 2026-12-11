@@ -1,4 +1,4 @@
-// The Tasks sidebar: GitLab and Linear issues, Feishu tasks, GitHub issues, PRs that ask for your review and agents on
+// The Tasks sidebar: GitLab issues, Feishu tasks, GitHub issues, PRs that ask for your review and agents on
 // nothing of the kind. One view at a time, picked in its header: the list, in stages, with the task of the pane you are in
 // marked and scrolled to; or the details of one task (its agents, PR, your notes and a summary of the agent's work,
 // from <repo>/.agents/tasks/). Clicking a task opens its details; moving to another pane shows that pane's task.
@@ -14,7 +14,7 @@ import { STAGES, MANUAL, FILTERS, buildTasks, sourceOf, label } from "./tasks.js
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const SCRIPT = () => `${appHome()}/mods/cc-tasks/cc-task.mjs`;
-const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", review: "GitHub", feishu: "Feishu" };
+const SOURCE = { gitlab: "GitLab", github: "GitHub", review: "GitHub", feishu: "Feishu" };
 const STEP = { done: ["✓", "done"], now: ["◐", "working"], todo: ["○", "dim"] };
 const KIND = { decision: ["DECISION", "accent"], assumption: ["ASSUMPTION", "working"], you_said: ["YOU SAID", "done"] };
 const PRIORITY = { 1: ["Urgent", "blocked"], 2: ["High", "working"] };
@@ -97,7 +97,7 @@ const createTicket = (create) => openOverlay({ mod: "cc-tasks", kind: "dialog", 
 function allTasks() {
   const settings = shared("cc.settings") ?? {};
   const links = Object.fromEntries(terminals().filter((x) => x.labels?.[LINK]).map((x) => [x.address, x.labels[LINK]]));
-  return buildTasks({ gitlab: shared("cc.gitlab"), linear: shared("cc.linear"), github: shared("cc.github"), feishu: shared("cc.feishu"),
+  return buildTasks({ gitlab: shared("cc.gitlab"), github: shared("cc.github"), feishu: shared("cc.feishu"),
     repos: shared("cc.repos")?.byCwd, chosen: shared("cc.stage"), ignore: settings.ignore, parents: shared("cc.parents") },
     { agents: agents(), panes: panes(), spaces: spaces(), links, offline: machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name) });
 }
@@ -205,21 +205,14 @@ export default class Tasks extends View {
     const settings = shared("cc.settings") ?? {};
     let last = {};
     try { last = JSON.parse(localStorage.getItem("ticket")) ?? {}; } catch {}
-    this.targets = ["gitlab", "linear"].filter((name) => settings[name]?.enabled !== false && settings[name]?.ready);
-    this.provider = this.targets.includes(last.provider) ? last.provider : this.targets[0] ?? null;
-    this.team = InputState.new({ placeholder: "ENG", value: settings.create?.linear?.team || last.team || "" });
+    this.targets = ["gitlab"].filter((name) => settings[name]?.enabled !== false && settings[name]?.ready);
+    this.provider = this.targets[0] ?? null;
     this.glProject = InputState.new({ placeholder: "group/project", value: settings.create?.gitlab?.project || last.gitlabProject || "" });
     this.heading = InputState.new({ placeholder: "Title" });
     this.body = TextareaState.new({ rows: 13, placeholder: "Description" });
-    for (const input of [this.team, this.glProject, this.heading]) input.on("change", (_e, cx) => cx.notify());
+    for (const input of [this.glProject, this.heading]) input.on("change", (_e, cx) => cx.notify());
     this.handle = cx.focus_handle();
-    if (this.targets.includes("linear")) this.askTeams(cx);
     if (this.targets.length) this.draft(cx);
-  }
-
-  // What the team chips are read for: cc-sync asks Linear for your teams.
-  askTeams(cx) {
-    cx.spawn(async () => setShared("cc.create.meta.request", { at: Date.now() }));
   }
 
   // One run over the agent's transcript (cc-task.mjs draft), by the agent and model settings' ai.ticket names. It
@@ -245,31 +238,28 @@ export default class Tasks extends View {
   }
 
   ticket() {
-    const gitlab = this.provider === "gitlab";
-    return { provider: this.provider, title: this.heading.value().trim(), description: this.body.value().trim(),
-      ...(gitlab ? { project: this.glProject.value().trim().replace(/^\/+|\/+$/g, "") }
-        : { team: this.team.value().trim().toUpperCase() }) };
+    return { provider: "gitlab", title: this.heading.value().trim(), description: this.body.value().trim(),
+      project: this.glProject.value().trim().replace(/^\/+|\/+$/g, "") };
   }
 
   // Creating is cc-sync's: it has the tokens. The dialog stays until it says how it went, so a refusal keeps your text.
   send() {
     const ticket = this.ticket(), id = `${Date.now()}`;
-    localStorage.setItem("ticket", JSON.stringify({ provider: ticket.provider, team: this.team.value().trim(),
-      gitlabProject: this.glProject.value().trim() }));
+    localStorage.setItem("ticket", JSON.stringify({ provider: ticket.provider, gitlabProject: this.glProject.value().trim() }));
     setShared("cc.create.jobs", [...(shared("cc.create.jobs") ?? []), { id, at: Date.now(), address: props().create.address, ...ticket }]);
     this.sent = id;
     this.error = "";
   }
 
   creator(t) {
-    const c = props().create, meta = shared("cc.create.meta") ?? {}, ticket = this.ticket(), gitlab = this.provider === "gitlab";
+    const c = props().create, ticket = this.ticket();
     const result = shared("cc.create.result");
     if (this.sent && result?.id === this.sent) {
       if (result.ok) { closeOverlay(props().overlay); return div(); }
       this.error = result.error;
       this.sent = null;
     }
-    const ready = Boolean(this.provider && ticket.title && (gitlab ? ticket.project : ticket.team)) && !this.sent;
+    const ready = Boolean(this.provider && ticket.title && ticket.project) && !this.sent;
     const label = (text) => div().flex_none().text_size(12).text_color(t.muted).child(text);
     const field = (state, width) => Input.new(state).h(30).px(9).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5)
       .when(Boolean(width), (el) => el.w(width).flex_none()).when(!width, (el) => el.flex_1());
@@ -287,13 +277,11 @@ export default class Tasks extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().child(`Create a ticket for ${c.name}`))
         .child(div().flex_none().text_size(11).text_color(t.dim).child("Esc")))
       .when(!this.targets.length, (el) => el.child(div().text_color(t.muted)
-        .child("GitLab and Linear are off or not signed in: turn one on in settings to create tickets there.")))
+        .child("GitLab is off or not signed in: turn it on in settings to create tickets there.")))
       .when(this.targets.length > 0, (el) => el
         .child(h_flex().gap(8).items_center().flex_wrap()
           .children(this.targets.map((name) => chip(`to-${name}`, SOURCE[name], this.provider === name, () => { this.provider = name; })))
-          .when(!gitlab, (el) => el.child(label("Team")).child(field(this.team, 90))
-            .children((meta.linear?.teams ?? []).slice(0, 6).map((team) => chip(`team-${team.key}`, team.key, ticket.team === team.key, () => this.team.set_value(team.key)))))
-          .when(gitlab, (el) => el.child(label("Project")).child(field(this.glProject, 220))))
+          .child(label("Project")).child(field(this.glProject, 220)))
         .child(h_flex().child(field(this.heading)))
         .child(div().h(270).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background).child(Textarea.new(this.body).size_full().text_size(12.5)))
         .child(h_flex().gap(8).items_center()
@@ -321,14 +309,8 @@ export default class Tasks extends View {
   choose(cx, choice) {
     if (!choice || this.busy) return;
     if (props().parent) {
-      const tasks = allTasks(), child = tasks.find((x) => x.key === props().parent.key)?.item, parent = tasks.find((x) => x.key === choice.value)?.item;
+      const tasks = allTasks();
       setParent(props().parent.key, choice.value, new Set(tasks.map((x) => x.key)));
-      // Two Linear issues: cc-sync sets it there as well, where the sidebar reads it back from. "No parent" clears
-      // the one Linear has.
-      const there = child && child.provider === "linear"
-        && (choice.value ? parent?.provider === "linear" : Boolean(child.parent));
-      if (there) setShared("cc.parent.jobs", [...(shared("cc.parent.jobs") ?? []),
-        { id: `${Date.now()}`, provider: child.provider, child: child.identifier, parent: choice.value ? parent.identifier : null }]);
       return closeOverlay(props().overlay);
     }
     this.busy = true;
@@ -356,7 +338,6 @@ export default class Tasks extends View {
         cx.notify();
       })
       .child(div().px(2).text_size(11.5).text_color(t.dim).truncate().child(this.busy ? "Linking…" : of ? `Parent of ${of.title}` : `Link ${name} to`))
-      .when(Boolean(of), (el) => el.child(div().px(2).text_size(11).text_color(t.dim).child("Set in Linear too when both are issues there.")))
       .child(Input.new(this.search).flex_none().h(30).px(9).rounded(7).border_1().border_color(t.accent).bg(t.background).text_size(12.5))
       .child(v_flex().id("cc-link-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(choices.map((c, n) => h_flex().id(`link-${n}`).h(30).px(8).gap(8).rounded(7).items_center().flex_none().cursor_pointer()
@@ -412,7 +393,7 @@ export default class Tasks extends View {
     if (this.role === "pick") return this.picker(t);
     if (this.role === "create") return this.creator(t);
     const settings = shared("cc.settings") ?? {};
-    const sources = ["gitlab", "linear", "github", "feishu"].map((name) => ({ name, ...(settings[name] ?? {}), ...(shared(`cc.${name}`) ?? {}) }));
+    const sources = ["gitlab", "github", "feishu"].map((name) => ({ name, ...(settings[name] ?? {}), ...(shared(`cc.${name}`) ?? {}) }));
     const tasks = allTasks();
     // The active task is the one of the pane you are in. Moving to another pane makes the list scroll to its task,
     // and the details page show it instead of the one you clicked.
@@ -440,7 +421,7 @@ export default class Tasks extends View {
     const state = (task) => URGENT.find((status) => (task.family ?? task.agents).some((a) => !a.offline && a.status === status)) ?? null;
     const tone = (task) => state(task) ?? STAGE_TONE[task.own ?? task.stage];
     const mark = (task) => state(task) === "working" ? svg(ICON("spinner")).size(10).flex_none().text_color(t.working).spin(900) : dot(tone(task));
-    // A task's key (ENG-412, docs#57), which opens the issue or PR in the browser.
+    // A task's key (SC-1234, docs#57), which opens the issue or PR in the browser.
     const key = (item, tone) => div().id(`key-${item.provider}-${item.identifier}`).flex_none().text_size(11).text_color(t[tone]).cursor_pointer()
       .hover((s) => s.text_color(t.accent)).tooltip(`Open in ${SOURCE[item.provider]}`).on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx.stop_propagation(); browse(item.url); }).child(label(item));
@@ -464,7 +445,7 @@ export default class Tasks extends View {
       // cc-sync tries a failed read again each minute: it is worth a line only once the list is getting old.
       ...sources.filter((s) => s.enabled && s.error && Date.now() - (s.at ?? 0) > 2 * (s.everyMin ?? 15) * 60_000).map((s) => `${SOURCE[s.name]}: ${s.error}`),
       ...sources.filter((s) => s.enabled && s.ready === false && !settings.demo).map((s) =>
-        `${SOURCE[s.name]}: add ${s.name === "linear" ? "linear.apiKey" : "gitlab.host and a glab login (glab auth login --hostname …)"} in settings, or set enabled to false`),
+        `${SOURCE[s.name]}: add gitlab.host and a glab login (glab auth login --hostname …) in settings, or set enabled to false`),
     ].filter(Boolean);
     const root = (...children) => v_flex().id("cc-tasks").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(12.5)
       .child(header).children(notices.map((text) => div().flex_none().px(14).py(4).text_size(11.5).text_color(t.blocked).child(text))).children(children);
@@ -674,7 +655,7 @@ export default class Tasks extends View {
         // Its parent, which it stands with; a task with children of its own can't have one.
         .when(!task.children.length, (el) => el.child(h_flex().pl(18).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .when(Boolean(task.parent), (el) => el.child("Part of").child(h_flex().id(`parent-${task.key}`).flex_1().min_w(0).gap(6).cursor_pointer()
-            .tooltip([task.parent.item && label(task.parent.item), task.parent.title, !task.parentTracked && "(set here, not in the tracker)"].filter(Boolean).join(" "))
+            .tooltip([task.parent.item && label(task.parent.item), task.parent.title].filter(Boolean).join(" "))
             .hover((st) => st.opacity(0.75)).on_click((_e, cx) => { this.picked = task.parent.key; cx.notify(); })
             .when(Boolean(task.parent?.item), (el) => el.child(div().flex_none().text_color(t.accent).child(label(task.parent.item))))
             .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(task.parent?.title ?? ""))))

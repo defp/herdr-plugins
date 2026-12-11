@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper for the vendored git-wta.js, so it can be called like a program.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec bun "$here/git-wta.js" "$@"

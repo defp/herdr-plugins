@@ -49,7 +49,7 @@ export async function createIssue(s, job) {
   return { identifier: `${project}#${made.iid}`, number: made.iid, url: made.web_url };
 }
 
-// The whole issue for Start's first message, in the shape linear.js returns.
+// The whole issue for Start's first message, in the shape github.js returns.
 export async function fullIssue(s, item) {
   const path = `/projects/${q(projectOf(item))}/issues/${item.number}`;
   const [issue, notes] = await Promise.all([get(s, path), get(s, `${path}/notes?sort=asc&per_page=100`)]);

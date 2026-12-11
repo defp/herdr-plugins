@@ -19,13 +19,11 @@ export const DEFAULTS = {
     ticket: { agent: "pi", model: "", effort: "" },
     prompt: { agent: "", model: "", effort: "" },
   },
-  // Where "Create ticket" starts from: a Linear team's key, a GitLab project's path ("group/project"). "" asks
-  // each time.
-  create: { linear: { team: "" }, gitlab: { project: "" } },
+  // Where "Create ticket" starts from: a GitLab project's path ("group/project"). "" asks each time.
+  create: { gitlab: { project: "" } },
   // Run with sh in each new worktree; $ROOT_WORKTREE_PATH is the repo's main checkout. "" turns it off.
-  worktree: { setup: 'git-wta --setup "$ROOT_WORKTREE_PATH" .' },
+  worktree: { setup: "" },
   github: { enabled: false, everyMin: 3, reviews: "direct" }, // reviews: "direct" (asked of you) or "all" (your teams too)
-  linear: { enabled: false, everyMin: 15, apiKey: "" },
   // Incomplete tasks assigned to you, through lark-cli's own login (`lark-cli auth login`); off by default.
   feishu: { enabled: false, everyMin: 15 },
   // The issues assigned to you, through glab's login for this host: `glab auth login --hostname <host>` first.
