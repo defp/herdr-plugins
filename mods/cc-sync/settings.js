@@ -26,7 +26,7 @@ export const DEFAULTS = {
   // Run with sh in each new worktree; $ROOT_WORKTREE_PATH is the repo's main checkout. "" turns it off.
   worktree: { setup: 'git-wta --setup "$ROOT_WORKTREE_PATH" .' },
   github: { enabled: true, everyMin: 3, reviews: "direct" }, // reviews: "direct" (asked of you) or "all" (your teams too)
-  linear: { enabled: true, everyMin: 15, apiKey: "" },
+  linear: { enabled: false, everyMin: 15, apiKey: "" },
   jira: { enabled: true, everyMin: 15, site: "", email: "", apiToken: "", jql: JIRA_JQL },
   demo: false, // sample data and no fetching, for scripts/preview.mjs
 };
