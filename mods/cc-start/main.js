@@ -9,7 +9,7 @@ const SHELL = { key: "shell", name: "Shell", run: null };
 const MODES = [{ id: "plan", label: "Plan mode" }, { id: "auto", label: "Auto mode" }, { id: "manual", label: "Ask first" }];
 // The models to offer when settings name none: none, so the agent's own default is used.
 const MODELS = {};
-const SOURCE = { linear: "Linear", jira: "Jira", github: "GitHub", review: "GitHub" };
+const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", review: "GitHub" };
 
 const tilde = (p) => p.replace(home(), "~");
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
@@ -24,9 +24,10 @@ async function menuApps() {
   catch { return new Set(); }
 }
 
-// A review is checked out on the PR's own branch; a Linear issue brings its branch name; the rest get one.
+// A review is checked out on the PR's own branch; a Linear issue brings its branch name; GitHub and GitLab issues
+// lead with their number; the rest get one.
 const branchOf = (item) => item.provider === "review" ? item.branch
-  : item.branchName || `${item.provider === "github" ? item.number : item.identifier.toLowerCase()}-${slug(item.title)}`;
+  : item.branchName || `${item.provider === "github" || item.provider === "gitlab" ? item.number : item.identifier.toLowerCase()}-${slug(item.title)}`;
 
 // A GitHub issue or PR names its repo. Otherwise the repo whose name appears in the issue's project or title
 // (inbound-se for "… Inbound SE"); longest wins.
@@ -65,7 +66,7 @@ export default class Start extends View {
     this.agent = last.agent ?? "pi";
     this.mode = last.mode ?? "plan";
     this.models = saved("models", {});
-    this.move = (item.provider === "linear" || item.provider === "jira") && item.stateType !== "started";
+    this.move = item.provider === "linear" && item.stateType !== "started";
     this.agents = [{ key: "pi", name: "pi", run: ["pi"] }, SHELL];
     this.repo = null;
     this.query = "";
@@ -170,7 +171,7 @@ export default class Start extends View {
             .on_click((_e, cx) => { this.models[this.agent] = model === m ? "" : m; this.model.set_value(this.models[this.agent]); cx.notify(); }).child(m))))))
       .child(heading(this.agent === "shell" ? "PROMPT, COPIED WHEN THE SHELL OPENS: THE WHOLE ISSUE, THEN" : "FIRST MESSAGE: THE WHOLE ISSUE, THEN"))
       .child(div().h(76).px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background).child(Textarea.new(this.extra).size_full().text_size(12.5)))
-      .when(item.provider === "linear" || item.provider === "jira", (el) => el.child(h_flex().id("move").pt(14).gap(8).items_center().cursor_pointer()
+      .when(item.provider === "linear", (el) => el.child(h_flex().id("move").pt(14).gap(8).items_center().cursor_pointer()
         .on_click((_e, cx) => { this.move = !this.move; cx.notify(); })
         .child(div().size(14).rounded(3).border_1().border_color(this.move ? t.accent : t.input).bg(this.move ? t.accent : t.background)
           .text_size(10).text_color(t.accent_foreground).text_center().child(this.move ? "✓" : ""))

@@ -1,12 +1,12 @@
 // The layout's background worker, in the 8 px strip under the terminals (always shown, so always running; it draws
-// nothing). It is the only fetcher: Linear, Jira and GitHub go to shared "cc.linear", "cc.jira" and "cc.github",
+// nothing). It is the only fetcher: GitLab, Linear and GitHub go to shared "cc.gitlab", "cc.linear" and "cc.github",
 // the repos behind the open terminals to "cc.repos". It also runs Start's jobs and sets up new worktrees.
 
 import { View, div } from "gpui-kit";
 import { spaces, panes, terminals, theme, run, exec, shared, setShared, home, appHome, notify, nextCommand, checking, watchFolder } from "herdr";
 import * as fs from "fs/promises";
+import { openIssues as gitlabIssues } from "./gitlab.js";
 import { openIssues, moveToStarted as linearMove } from "./linear.js";
-import { sprintIssues, moveToStarted as jiraMove } from "./jira.js";
 import { github } from "./github.js";
 import { withDefaults, loadSettings } from "./settings.js";
 import { repoOf, remotesOf } from "./git.js";
@@ -15,8 +15,8 @@ import { StartJobs } from "./start.js";
 import { CreateJobs } from "./create.js";
 
 const SOURCES = {
+  gitlab: { ready: (s) => Boolean(s.gitlab.host), read: async (s) => ({ issues: await gitlabIssues(s.gitlab) }) },
   linear: { ready: (s) => Boolean(s.linear.apiKey), read: async (s) => ({ issues: await openIssues(s.linear.apiKey) }) },
-  jira: { ready: (s) => Boolean(s.jira.site && s.jira.email && s.jira.apiToken), read: async (s, _branches, linked) => ({ issues: await sprintIssues(s.jira, linked) }) },
   github: { ready: () => true, read: (s, branches) => github(s.github.reviews, branches) },
 };
 const DEFAULT_BRANCHES = new Set(["main", "master", "develop", "trunk"]);
@@ -119,8 +119,7 @@ export default class Sync extends View {
         if (cfg.enabled === false || !SOURCES[name].ready(this.settings)) { if (Object.keys(state).length) setShared(`cc.${name}`, {}); continue; }
         // A read that failed is tried again a minute later, not an interval later; so is GitHub once a terminal is
         // on a branch it hasn't been asked about.
-        const soon = state.error || (name === "github" && JSON.stringify(this.branches()) !== this.askedBranches)
-          || (name === "jira" && JSON.stringify(this.linked()) !== this.askedLinked);
+        const soon = state.error || (name === "github" && JSON.stringify(this.branches()) !== this.askedBranches);
         const wait = soon ? 60_000 : cfg.everyMin * 60_000;
         if (now - Math.max(soon ? 0 : state.at ?? 0, this.started[name] ?? 0) >= wait) this.fetch(cx, name);
       }
@@ -138,23 +137,17 @@ export default class Sync extends View {
     this.busy[name] = true;
     this.started[name] = Date.now();
     cx.spawn(async (cx) => {
-      const key = `cc.${name}`, prev = shared(key) ?? {}, branches = this.branches(), linked = this.linked();
+      const key = `cc.${name}`, prev = shared(key) ?? {}, branches = this.branches();
       setShared(key, { ...prev, running: true });
       // A failed read keeps the last good list: tasks stay linked to their agents meanwhile.
       try {
-        setShared(key, { ...(await SOURCES[name].read(this.settings, branches, linked)), at: Date.now(), running: false, error: null });
+        setShared(key, { ...(await SOURCES[name].read(this.settings, branches)), at: Date.now(), running: false, error: null });
         if (name === "github") this.askedBranches = JSON.stringify(branches);
-        if (name === "jira") this.askedLinked = JSON.stringify(linked);
       }
       catch (e) { setShared(key, { ...prev, running: false, error: String(e?.message ?? e).slice(0, 160), failedAt: Date.now() }); }
       this.busy[name] = false;
       cx.notify();
     });
-  }
-
-  // The Jira keys agents are linked to by hand (their terminals' `cc.task` label): read with the sprint, in it or not.
-  linked() {
-    return [...new Set(terminals().map((x) => String(x.labels?.["cc.task"] ?? "").trim().toUpperCase()).filter((key) => /^[A-Z][A-Z0-9_]*-\d+$/.test(key)))].sort();
   }
 
   // Every feature branch checked out in a terminal, once per GitHub repo its PR could be in.
@@ -164,7 +157,8 @@ export default class Sync extends View {
       const tabs = new Set(s.tabs.map((t) => t.id));
       for (const p of panes()) {
         if (!p.terminal || !p.cwd || !p.branch || DEFAULT_BRANCHES.has(p.branch) || !tabs.has(p.tab)) continue;
-        for (const repo of this.folders.get(repoKey(p.cwd, s.machine))?.slugs ?? []) out.set(`${repo}|${p.branch}`, { repo, branch: p.branch });
+        for (const repo of (this.folders.get(repoKey(p.cwd, s.machine))?.slugs ?? []).filter((slug) => slug.split("/").length === 2))
+          out.set(`${repo}|${p.branch}`, { repo, branch: p.branch });
       }
     }
     return [...out.values()].sort((a, b) => `${a.repo}|${a.branch}`.localeCompare(`${b.repo}|${b.branch}`)).slice(0, 40);
@@ -174,7 +168,7 @@ export default class Sync extends View {
   moveIssue(cx, item) {
     cx.spawn(async (cx) => {
       try {
-        const state = item.provider === "jira" ? await jiraMove(this.settings.jira, item.identifier) : await linearMove(this.settings.linear.apiKey, item.identifier);
+        const state = await linearMove(this.settings.linear.apiKey, item.identifier);
         notify({ title: `${item.identifier} moved to ${state || "In Progress"}`, level: "success" });
       } catch (e) {
         notify({ title: `Couldn't move ${item.identifier}`, body: String(e?.message ?? e).slice(0, 160), level: "warning" });

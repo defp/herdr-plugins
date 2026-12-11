@@ -61,7 +61,7 @@ export async function github(reviews, branches = []) {
   };
 }
 
-// The whole issue for Start's first message, in the shape linear.js and jira.js return.
+// The whole issue for Start's first message, in the shape linear.js returns.
 export async function fullIssue(item) {
   let r;
   for (let attempt = 0; attempt < ATTEMPTS && r?.code !== 0; attempt++)

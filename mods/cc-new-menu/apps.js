@@ -1,5 +1,5 @@
 // The apps in the new-tab menu, in the order they show, by the letter that starts them. `run` is the program the
-// menu launches (with `exec`, so quitting it closes its tab); the rest is the program table entry install.mjs adds to
+// menu launches; the rest is the program table entry install.mjs adds to
 // programs.json, and only where the executable is installed. n, w and o are the menu's own keys.
 export const RESERVED_KEYS = ["n", "w", "o"];
 

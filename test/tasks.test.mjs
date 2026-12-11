@@ -36,6 +36,22 @@ test("GitHub issues and reviews match only in their repo", () => {
   assert.ok(!onBranch(review, "feature", null));
 });
 
+test("GitLab issues match only in their repo, by number", () => {
+  const issue = { provider: "gitlab", identifier: "group/incidents#193", number: 193, repo: "gitlab.example.com/group/incidents" };
+  assert.ok(onBranch(issue, "193-fix-pods", "gitlab.example.com/group/incidents"));
+  assert.ok(onBranch(issue, "ian/gl-193-fix", "gitlab.example.com/group/incidents"));
+  assert.ok(!onBranch(issue, "193-fix-pods", "gitlab.example.com/group/other"));
+  assert.ok(!onBranch(issue, "1930-other", "gitlab.example.com/group/incidents"));
+});
+
+test("a GitLab issue is a task of its own, keyed by its project path", () => {
+  const data = { gitlab: { issues: [{ provider: "gitlab", identifier: "group/incidents#193", number: 193,
+    repo: "gitlab.example.com/group/incidents", title: "Pending pods" }] } };
+  const task = buildTasks(data, live()).find((t) => t.key === "gitlab:group/incidents#193");
+  assert.equal(task.item.title, "Pending pods");
+  assert.equal(sourceOf(task), "gitlab");
+});
+
 test("a task without agents is To do, whatever its tracker or PR says; one its tracker finished is not listed", () => {
   const data = { linear: { issues: [linear("A-1"), linear("A-2", { stateType: "started", state: "In Progress" }), linear("A-4"),
     linear("A-7", { stateType: "completed", state: "Done" }), linear("A-8", { stateType: "canceled", state: "Won't do" })] },
@@ -95,7 +111,7 @@ test("Ready and Shipped are set by hand, and end when an agent works again", () 
 });
 
 test("a finished issue hides the agents on its branch too", () => {
-  const tasks = buildTasks({ jira: { issues: [{ ...linear("SC-9", { stateType: "completed" }), provider: "jira" }] }, repos: repos(2) }, live(["idle", "sc-9-x"], ["idle", "main"]));
+  const tasks = buildTasks({ linear: { issues: [linear("SC-9", { stateType: "completed" })] }, repos: repos(2) }, live(["idle", "sc-9-x"], ["idle", "main"]));
   assert.deepEqual(tasks.map((t) => t.key), ["tab:tab1"]);
 });
 
@@ -127,10 +143,10 @@ test("a PR is found in any of the checkout's remotes, by branch", () => {
 
 test("filters: an issue by its tracker, a review and an agent with a PR by GitHub, an agent with neither as no task", () => {
   const review = { provider: "review", identifier: "acme/api#8", number: 8, repo: "acme/api", title: "r", branch: "b", pr: prOf("b", "open") };
-  const tasks = buildTasks({ linear: { issues: [linear("A-1")] }, jira: { issues: [{ ...linear("SC-2"), provider: "jira" }] },
+  const tasks = buildTasks({ linear: { issues: [linear("A-1")] },
     github: { reviews: [review], prs: [prOf("fix", "open")] }, repos: repos(2) }, live(["idle", "fix"], ["idle", "main"]));
   assert.deepEqual(Object.fromEntries(tasks.map((t) => [t.key, sourceOf(t)])),
-    { "linear:A-1": "linear", "jira:SC-2": "jira", "review:acme/api#8": "github", "tab:tab0": "github", "tab:tab1": "none" });
+    { "linear:A-1": "linear", "review:acme/api#8": "github", "tab:tab0": "github", "tab:tab1": "none" });
 });
 
 test("an ignored key hides its task, by short or full key, whatever the case", () => {
@@ -141,7 +157,7 @@ test("an ignored key hides its task, by short or full key, whatever the case", (
 
 test("a task has every PR of its agents' branches, and others named after it unless closed", () => {
   const pr = (number, branch, state) => ({ ...prOf(branch, state), number, url: `u${number}` });
-  const data = { jira: { issues: [{ ...linear("SC-9"), provider: "jira" }] }, repos: repos(2),
+  const data = { linear: { issues: [linear("SC-9")] }, repos: repos(2),
     github: { prs: [pr(1, "sc-9-remaining", "open"), pr(2, "SC-9-SC-10-integration", "draft"), pr(3, "sc-9-old", "closed"), pr(4, "sc-9-earlier", "merged"), pr(5, "other", "open")] } };
   const [task] = buildTasks(data, live(["idle", "SC-9-SC-10-integration"], ["idle", "sc-9-remaining"]));
   assert.deepEqual(task.prs.map((p) => p.number), [1, 2, 4]);

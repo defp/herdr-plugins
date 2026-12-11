@@ -294,42 +294,6 @@
         }
       ]
     },
-    "cc.jira": {
-      "at": 300,
-      "issues": [
-        {
-          "provider": "jira",
-          "identifier": "OPS-31",
-          "title": "Rotate the staging database credentials",
-          "state": "To Do",
-          "stateType": "unstarted",
-          "priority": 2,
-          "url": "https://acme.atlassian.net/browse/OPS-31",
-          "branchName": "",
-          "dueDate": 2,
-          "project": "Operations",
-          "description": "The staging credentials are a year old. Rotate them and update the deploy secrets.",
-          "labels": [
-            {
-              "name": "security",
-              "color": null
-            }
-          ]
-        },
-        {
-          "provider": "jira",
-          "identifier": "OPS-27",
-          "title": "Alert when the nightly backup is late",
-          "state": "Done",
-          "stateType": "completed",
-          "priority": 3,
-          "url": "https://acme.atlassian.net/browse/OPS-27",
-          "branchName": "",
-          "dueDate": "",
-          "project": "Operations"
-        }
-      ]
-    },
     "cc.github": {
       "at": 120,
       "issues": [

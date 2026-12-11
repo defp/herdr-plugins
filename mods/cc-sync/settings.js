@@ -4,8 +4,6 @@
 
 import * as fs from "fs/promises";
 
-export const JIRA_JQL = "assignee = currentUser() AND sprint in openSprints() ORDER BY rank ASC";
-
 export const DEFAULTS = {
   repoRoots: null, // folders Start lists repos from; null: the parent folders of the repos open in Herdr
   ignore: [], // tasks to leave out, by key as the sidebar shows it: "SC-1234", "fiber#931"
@@ -21,13 +19,16 @@ export const DEFAULTS = {
     ticket: { agent: "pi", model: "", effort: "" },
     prompt: { agent: "", model: "", effort: "" },
   },
-  // Where "Create ticket" starts from: a Linear team's key, a Jira project's key and issue type. "" asks each time.
-  create: { linear: { team: "" }, jira: { project: "", type: "Task" } },
+  // Where "Create ticket" starts from: a Linear team's key, a GitLab project's path ("group/project"). "" asks
+  // each time.
+  create: { linear: { team: "" }, gitlab: { project: "" } },
   // Run with sh in each new worktree; $ROOT_WORKTREE_PATH is the repo's main checkout. "" turns it off.
   worktree: { setup: 'git-wta --setup "$ROOT_WORKTREE_PATH" .' },
-  github: { enabled: true, everyMin: 3, reviews: "direct" }, // reviews: "direct" (asked of you) or "all" (your teams too)
+  github: { enabled: false, everyMin: 3, reviews: "direct" }, // reviews: "direct" (asked of you) or "all" (your teams too)
   linear: { enabled: false, everyMin: 15, apiKey: "" },
-  jira: { enabled: false, everyMin: 15, site: "", email: "", apiToken: "", jql: JIRA_JQL },
+  // The issues assigned to you, through glab's login for this host: `glab auth login --hostname <host>` first.
+  // "" turns the source off until you name your GitLab host.
+  gitlab: { enabled: true, everyMin: 15, host: "" },
   demo: false, // sample data and no fetching, for scripts/preview.mjs
 };
 

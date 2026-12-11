@@ -9,8 +9,14 @@ export const ok = async (program, args, opts) => (await exec(program, args, opts
 export const quote = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 export const tilde = (p) => p.replace(home(), "~");
 
-// owner/name from a GitHub remote, in either spelling (git@github.com:o/n.git, https://github.com/o/n).
-export const slugOf = (url) => (url ?? "").trim().match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/)?.[1] ?? null;
+// owner/name from a GitHub remote, in either spelling (git@github.com:o/n.git, https://github.com/o/n); another
+// host's remote keeps it (gitlab.example.com/o/n), so a GitLab issue's project finds its checkout.
+export const slugOf = (url) => {
+  const m = (url ?? "").trim().replace(/\.git$/, "").replace(/\/+$/, "")
+    .match(/(?:^|[@/])([a-z0-9-]+(?:\.[a-z0-9-]+)+)[:/]([^/:]+(?:\/[^/:]+)+)$/i);
+  if (!m) return null;
+  return m[1].toLowerCase() === "github.com" ? m[2] : `${m[1]}/${m[2]}`;
+};
 
 // `git remote -v` as [{ name, slug }], one per GitHub repo, origin first.
 export function remotesOf(text) {

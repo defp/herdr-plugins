@@ -6,13 +6,13 @@ import { exec, run, spaces, shared, setShared, appHome, notify } from "herdr";
 import { SETUP_DONE, ok, tilde, repoOf, remotesOf, worktreesRoot, setupArgv } from "./git.js";
 import { copyText } from "./clipboard.js";
 import { fullIssue as linearIssue } from "./linear.js";
-import { fullIssue as jiraIssue } from "./jira.js";
 import { fullIssue as githubIssue } from "./github.js";
+import { fullIssue as gitlabIssue } from "./gitlab.js";
 
 const JOBS = "cc.start.jobs";
 // A job left in shared state this long waited for cc-sync to be mounted (another layout): the person has moved on.
 const JOB_TTL = 60 * 60_000;
-const SOURCE = { linear: "Linear", jira: "Jira", github: "GitHub" };
+const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub" };
 
 const jobs = () => shared(JOBS) ?? [];
 // Slashes in the branch become dashes, as the shipped worktree mod names its folders.
@@ -58,8 +58,8 @@ async function firstMessage(item, settings) {
   let full = null;
   try {
     full = settings.demo ? { description: item.description ?? "", comments: [] }
-      : item.provider === "jira" ? await jiraIssue(settings.jira, item.identifier)
       : item.provider === "github" ? await githubIssue(item)
+      : item.provider === "gitlab" ? await gitlabIssue(settings.gitlab, item)
       : await linearIssue(settings.linear.apiKey, item.identifier);
   } catch {}
   if (!full) {
