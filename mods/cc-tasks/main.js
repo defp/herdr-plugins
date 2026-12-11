@@ -1,4 +1,4 @@
-// The Tasks sidebar: GitLab and Linear issues, GitHub issues, PRs that ask for your review and agents on
+// The Tasks sidebar: GitLab and Linear issues, Feishu tasks, GitHub issues, PRs that ask for your review and agents on
 // nothing of the kind. One view at a time, picked in its header: the list, in stages, with the task of the pane you are in
 // marked and scrolled to; or the details of one task (its agents, PR, your notes and a summary of the agent's work,
 // from <repo>/.agents/tasks/). Clicking a task opens its details; moving to another pane shows that pane's task.
@@ -14,7 +14,7 @@ import { STAGES, MANUAL, FILTERS, buildTasks, sourceOf, label } from "./tasks.js
 
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 const SCRIPT = () => `${appHome()}/mods/cc-tasks/cc-task.mjs`;
-const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", review: "GitHub" };
+const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", review: "GitHub", feishu: "Feishu" };
 const STEP = { done: ["✓", "done"], now: ["◐", "working"], todo: ["○", "dim"] };
 const KIND = { decision: ["DECISION", "accent"], assumption: ["ASSUMPTION", "working"], you_said: ["YOU SAID", "done"] };
 const PRIORITY = { 1: ["Urgent", "blocked"], 2: ["High", "working"] };
@@ -97,7 +97,7 @@ const createTicket = (create) => openOverlay({ mod: "cc-tasks", kind: "dialog", 
 function allTasks() {
   const settings = shared("cc.settings") ?? {};
   const links = Object.fromEntries(terminals().filter((x) => x.labels?.[LINK]).map((x) => [x.address, x.labels[LINK]]));
-  return buildTasks({ gitlab: shared("cc.gitlab"), linear: shared("cc.linear"), github: shared("cc.github"),
+  return buildTasks({ gitlab: shared("cc.gitlab"), linear: shared("cc.linear"), github: shared("cc.github"), feishu: shared("cc.feishu"),
     repos: shared("cc.repos")?.byCwd, chosen: shared("cc.stage"), ignore: settings.ignore, parents: shared("cc.parents") },
     { agents: agents(), panes: panes(), spaces: spaces(), links, offline: machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name) });
 }
@@ -412,7 +412,7 @@ export default class Tasks extends View {
     if (this.role === "pick") return this.picker(t);
     if (this.role === "create") return this.creator(t);
     const settings = shared("cc.settings") ?? {};
-    const sources = ["gitlab", "linear", "github"].map((name) => ({ name, ...(settings[name] ?? {}), ...(shared(`cc.${name}`) ?? {}) }));
+    const sources = ["gitlab", "linear", "github", "feishu"].map((name) => ({ name, ...(settings[name] ?? {}), ...(shared(`cc.${name}`) ?? {}) }));
     const tasks = allTasks();
     // The active task is the one of the pane you are in. Moving to another pane makes the list scroll to its task,
     // and the details page show it instead of the one you clicked.

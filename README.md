@@ -1,7 +1,7 @@
 # Command Center for Herdr
 
 [Herdr](https://herdr.dev)'s own layout with one thing added: a **Tasks** sidebar on the right. It lists the GitLab
-issues assigned to you, your Linear issues, the GitHub issues assigned to you, the pull requests that ask
+issues assigned to you, your Linear issues and Feishu tasks, the GitHub issues assigned to you, the pull requests that ask
 for your review and every agent that
 works on none of those, as one list in stages: **In progress**, **In review**, **Ready**, **Shipped** and
 **To do**, plus **Offline** while a machine with agents can't be reached. The task of the pane you are in is marked and scrolled to. Click a task for its details: its agents,
@@ -11,9 +11,9 @@ its branch's pull request, your notes and a summary of the agent's work.
 
 ![A task's details](docs/details.png)
 
-Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, `glab` signed in to your GitLab host, and pi for
-summaries (settings can name another agent). GitLab is read with `glab`'s login for the host in settings; Linear is
-read with a personal API key.
+Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, `glab` signed in to your GitLab host, `lark-cli`
+signed in to Feishu, and pi for summaries (settings can name another agent). GitLab is read with `glab`'s login for the
+host in settings; Linear is read with a personal API key and Feishu tasks with `lark-cli`'s login.
 
 Both screenshots are made by `node scripts/preview.mjs` from made-up data (`scripts/preview/demo.json`) in a
 separate Herdr window with its own home folder and herdr-core, so it never touches your spaces or logins.
@@ -60,6 +60,7 @@ still byte-for-byte the ones it copied.
 |---|---|---|
 | GitLab issue | open issues assigned to you (`glab` for settings' `gitlab.host`) | its checkout has the issue's project as a remote and its branch starts with the number (`193-…`, `gl-193-…`) |
 | Linear issue | your open issues (Linear API) | its branch is the issue's branch name, or holds the key as a word (`eng-412-…`) |
+| Feishu task | your incomplete tasks (`lark-cli`) | its branch holds the key as a word (`todo-39a00ff6-…`) |
 | GitHub issue | open issues assigned to you (`gh`) | its checkout has the issue's repo as a remote and its branch starts with the number (`57-…`, `gh-57-…`) |
 | Review | open PRs that ask for your review (`gh`) | its checkout has the PR's repo as a remote and its branch is the PR's |
 | Agent | every other agent | one task per tab |
@@ -71,7 +72,7 @@ the agent on its own. In the list, a right click on an agent that has no task of
 terminal's `cc.task` label, so it lasts as long as the agent does and an agent can set it itself:
 
 ```sh
-hc label $HC_TERMINAL_ID cc.task=SC-1234   # or fiber#931, or group/project#193, or none; cc.task= removes it
+hc label $HC_TERMINAL_ID cc.task=SC-1234   # or fiber#931, group/project#193, todo-39a00ff6, or none; cc.task= removes it
 ```
 
 An agent with no task can get a new ticket instead: **Create ticket…** in its details' Agents heading, or
@@ -101,7 +102,7 @@ The sidebar shows one view at a time, picked in its header:
   first agent's pane forward, unless you are already in a pane of one of its agents; when a task has several
   agents, the one of the pane you are in is marked.
 
-The pills under the header filter the list: **GitLab**, **Linear**, **GitHub** (issues, reviews, and
+The pills under the header filter the list: **GitLab**, **Linear**, **Feishu**, **GitHub** (issues, reviews, and
 agents whose branch has a PR) and **No task** (agents with neither an issue nor a PR), each with its count. With
 none on, everything shows; a source that is turned off has no pill.
 
@@ -141,7 +142,7 @@ task whose key is in settings' `ignore`. An agent that is a
 task of its own goes when its tab is closed. To do is shown last, under the work that is under way.
 
 The **Tasks** button at the end of the tab row (or ⌘⌥T) shows and hides the sidebar. The header's ↻ checks GitLab,
-Linear and GitHub now, and the gear opens the settings file. The palette has "Tasks:
+Linear, Feishu and GitHub now, and the gear opens the settings file. The palette has "Tasks:
 show or hide", "Tasks: refresh" and "Tasks: settings".
 
 ## Start
@@ -186,7 +187,7 @@ that closes when the setup succeeds. `"setup": ""` turns it off.
 
 They are in a task's details, in the Notes and Summary sections. A task has them when it has an agent on this
 computer in a git repo. They live in the repo, in `.agents/tasks/` (added to
-`.git/info/exclude`): `<ISSUE>.md` for a Linear issue (also once the issue is finished and no longer
+`.git/info/exclude`): `<ISSUE>.md` for a Linear issue or Feishu task (also once the issue is finished and no longer
 listed, as long as the branch carries its key), `<repo>-<number>.md` for a GitHub or GitLab issue or review, else
 `<space>.md` with a `## <tab>` section.
 
@@ -218,6 +219,7 @@ than `cc-sync` see only whether a source is ready.
 | `github` | `{ "enabled": false, "everyMin": 3, "reviews": "direct" }` | `"reviews": "all"` adds your teams' review requests; off by default |
 | `gitlab` | `{ "enabled": true, "everyMin": 15, "host": "" }` | issues assigned to you, through `glab auth login --hostname <host>`; empty host: nothing is fetched |
 | `linear` | `{ "enabled": false, "everyMin": 15, "apiKey": "" }` | a personal API key (linear.app → Settings → Security & access); off by default |
+| `feishu` | `{ "enabled": false, "everyMin": 15 }` | incomplete tasks assigned to you, through `lark-cli auth login`; off by default |
 
 `ai` has one entry per thing written for you, each `{ "agent", "model", "effort" }`:
 
@@ -246,12 +248,12 @@ mentioned there only once the list is two intervals old.
 |---|---|---|
 | `layouts/command-center.json` | | Herdr's `main` (0.1.21) with a `tasks` column in the sheet and `cc-sync` in the strip under it |
 | `cc-tasks` | right sidebar | The task list, its stages, and a task's notes and summary. Reads shared state; fetches nothing |
-| `cc-sync` | the 8 px strip under the terminals | Draws nothing. The only fetcher (GitLab `glab api`, the Linear API, one `gh api graphql` request), runs Start's jobs, sets up new worktrees |
+| `cc-sync` | the 8 px strip under the terminals | Draws nothing. The only fetcher (GitLab `glab api`, the Linear API, Feishu `lark-cli`, one `gh api graphql` request), runs Start's jobs, sets up new worktrees |
 | `cc-start` | dialog | Start: repo, agent, model, first message |
 
 `node --test test/` runs the tests of how tasks are built and staged (`mods/cc-tasks/tasks.js`).
 
-Neither GitLab, Linear nor GitHub reads go through Claude or cost anything. Three things write to a tracker,
+Neither GitLab, Linear, Feishu nor GitHub reads go through Claude or cost anything. Three things write to a tracker,
 each only when you ask: moving an issue to In Progress (one Linear `issueUpdate`) when you tick it in Start, Create
 ticket (GitLab `POST /projects/:id/issues`, or Linear `issueCreate`), and Set parent between two Linear issues
 (one `issueUpdate`).

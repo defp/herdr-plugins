@@ -1,6 +1,7 @@
 // The layout's background worker, in the 8 px strip under the terminals (always shown, so always running; it draws
-// nothing). It is the only fetcher: GitLab, Linear and GitHub go to shared "cc.gitlab", "cc.linear" and "cc.github",
-// the repos behind the open terminals to "cc.repos". It also runs Start's jobs and sets up new worktrees.
+// nothing). It is the only fetcher: GitLab, Linear, GitHub and Feishu go to shared "cc.gitlab", "cc.linear",
+// "cc.github" and "cc.feishu", the repos behind the open terminals to "cc.repos". It also runs Start's jobs and sets
+// up new worktrees.
 
 import { View, div } from "gpui-kit";
 import { spaces, panes, terminals, theme, run, exec, shared, setShared, home, appHome, notify, nextCommand, checking, watchFolder } from "herdr";
@@ -8,6 +9,7 @@ import * as fs from "fs/promises";
 import { openIssues as gitlabIssues } from "./gitlab.js";
 import { openIssues, moveToStarted as linearMove } from "./linear.js";
 import { github } from "./github.js";
+import { openTasks as feishuTasks } from "./feishu.js";
 import { withDefaults, loadSettings } from "./settings.js";
 import { repoOf, remotesOf } from "./git.js";
 import { WorktreeSetup } from "./setup.js";
@@ -18,6 +20,7 @@ const SOURCES = {
   gitlab: { ready: (s) => Boolean(s.gitlab.host), read: async (s) => ({ issues: await gitlabIssues(s.gitlab) }) },
   linear: { ready: (s) => Boolean(s.linear.apiKey), read: async (s) => ({ issues: await openIssues(s.linear.apiKey) }) },
   github: { ready: () => true, read: (s, branches) => github(s.github.reviews, branches) },
+  feishu: { ready: () => true, read: async () => ({ tasks: await feishuTasks() }) },
 };
 const DEFAULT_BRANCHES = new Set(["main", "master", "develop", "trunk"]);
 const RESCAN = 10 * 60_000;

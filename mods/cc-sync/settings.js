@@ -26,6 +26,8 @@ export const DEFAULTS = {
   worktree: { setup: 'git-wta --setup "$ROOT_WORKTREE_PATH" .' },
   github: { enabled: false, everyMin: 3, reviews: "direct" }, // reviews: "direct" (asked of you) or "all" (your teams too)
   linear: { enabled: false, everyMin: 15, apiKey: "" },
+  // Incomplete tasks assigned to you, through lark-cli's own login (`lark-cli auth login`); off by default.
+  feishu: { enabled: false, everyMin: 15 },
   // The issues assigned to you, through glab's login for this host: `glab auth login --hostname <host>` first.
   // "" turns the source off until you name your GitLab host.
   gitlab: { enabled: true, everyMin: 15, host: "" },

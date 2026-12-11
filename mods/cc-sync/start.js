@@ -12,7 +12,7 @@ import { fullIssue as gitlabIssue } from "./gitlab.js";
 const JOBS = "cc.start.jobs";
 // A job left in shared state this long waited for cc-sync to be mounted (another layout): the person has moved on.
 const JOB_TTL = 60 * 60_000;
-const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub" };
+const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", feishu: "Feishu" };
 
 const jobs = () => shared(JOBS) ?? [];
 // Slashes in the branch become dashes, as the shipped worktree mod names its folders.
@@ -55,6 +55,9 @@ async function firstMessage(item, settings) {
   const source = SOURCE[item.provider] ?? "the tracker";
   const head = `Work on ${item.identifier}: ${item.title}\n${item.url}`;
   const tail = `Keep notes on your plan, decisions and assumptions as you go. When done, open a PR ${item.provider === "github" ? `that closes #${item.number}` : `titled "${item.identifier}: …"`} and stop.`;
+  // A Feishu task has no description to read through the CLI: its title and link are all that is copied.
+  if (item.provider === "feishu")
+    return [head, `Read the task in ${source} for its description and attachments.`, tail].join("\n\n");
   let full = null;
   try {
     full = settings.demo ? { description: item.description ?? "", comments: [] }

@@ -1,7 +1,7 @@
 // node --test test/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTasks, onBranch, sourceOf } from "../mods/cc-tasks/tasks.js";
+import { buildTasks, onBranch, sourceOf, label } from "../mods/cc-tasks/tasks.js";
 
 const linear = (identifier, more = {}) => ({ provider: "linear", identifier, title: identifier, stateType: "unstarted", state: "Todo", branchName: "", ...more });
 const prOf = (branch, state, repo = "acme/api") => ({ number: 1, title: "pr", url: "", repo, branch, state, ci: "pass", review: null });
@@ -50,6 +50,21 @@ test("a GitLab issue is a task of its own, keyed by its project path", () => {
   const task = buildTasks(data, live()).find((t) => t.key === "gitlab:group/incidents#193");
   assert.equal(task.item.title, "Pending pods");
   assert.equal(sourceOf(task), "gitlab");
+});
+
+test("a Feishu task is named by its short GUID and linked by hand", () => {
+  const item = { provider: "feishu", identifier: "todo-39a00ff6", title: "Rotate the staging keys", url: "u" };
+  const data = { feishu: { tasks: [item] }, repos: repos(1) };
+  const [task] = buildTasks(data, { ...live(["idle", "main"]), links: { t0: "todo-39a00ff6" } });
+  assert.deepEqual([label(task.item), sourceOf(task), task.agents.length, task.stage, task.notes.file],
+    ["todo-39a00ff6", "feishu", 1, "review", "todo-39a00ff6.md"]);
+  // Its branch carries the key as a word, as Start names it.
+  assert.ok(onBranch(item, "todo-39a00ff6-retire-old-key"));
+  assert.ok(!onBranch(item, "todo-39a00ff60-other"));
+  // An unlinked one is still listed, with no agents; ignore hides it by the same short key.
+  assert.deepEqual(buildTasks(data, live()).filter((t) => t.key.startsWith("feishu:")).map((t) => [t.key, t.agents.length]),
+    [["feishu:todo-39a00ff6", 0]]);
+  assert.deepEqual(buildTasks({ ...data, ignore: ["TODO-39A00FF6"] }, live()).filter((t) => t.key.startsWith("feishu:")), []);
 });
 
 test("a task without agents is To do, whatever its tracker or PR says; one its tracker finished is not listed", () => {

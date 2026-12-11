@@ -9,7 +9,7 @@ const SHELL = { key: "shell", name: "Shell", run: null };
 const MODES = [{ id: "plan", label: "Plan mode" }, { id: "auto", label: "Auto mode" }, { id: "manual", label: "Ask first" }];
 // The models to offer when settings name none: none, so the agent's own default is used.
 const MODELS = {};
-const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", review: "GitHub" };
+const SOURCE = { gitlab: "GitLab", linear: "Linear", github: "GitHub", review: "GitHub", feishu: "Feishu" };
 
 const tilde = (p) => p.replace(home(), "~");
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
@@ -27,7 +27,7 @@ async function menuApps() {
 // A review is checked out on the PR's own branch; a Linear issue brings its branch name; GitHub and GitLab issues
 // lead with their number; the rest get one.
 const branchOf = (item) => item.provider === "review" ? item.branch
-  : item.branchName || `${item.provider === "github" || item.provider === "gitlab" ? item.number : item.identifier.toLowerCase()}-${slug(item.title)}`;
+  : item.branchName || [item.provider === "github" || item.provider === "gitlab" ? item.number : item.identifier.toLowerCase(), slug(item.title)].filter(Boolean).join("-");
 
 // A GitHub issue or PR names its repo. Otherwise the repo whose name appears in the issue's project or title
 // (inbound-se for "… Inbound SE"); longest wins.

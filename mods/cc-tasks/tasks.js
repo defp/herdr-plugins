@@ -33,7 +33,7 @@ export function onBranch(item, branch, slugs) {
 
 // What the filter pills go by. An agent that is its own task counts as GitHub's once its branch has a PR; "none" is
 // an agent with neither an issue nor a PR.
-export const FILTERS = [["gitlab", "GitLab"], ["linear", "Linear"], ["github", "GitHub"], ["none", "No task"]];
+export const FILTERS = [["gitlab", "GitLab"], ["linear", "Linear"], ["github", "GitHub"], ["feishu", "Feishu"], ["none", "No task"]];
 export const sourceOf = (task) => task.item ? (task.item.provider === "review" ? "github" : task.item.provider) : task.pr ? "github" : "none";
 
 // A task's key as the sidebar shows it: ENG-412 as it is, a GitHub issue or PR as repo#12.
@@ -71,7 +71,7 @@ function notesOf(task, teams) {
   const lead = task.agents.find((a) => !a.machine && a.repo?.root);
   if (!lead) return null;
   const { item } = task, base = { root: lead.repo.root, agent: lead };
-  if (item?.provider === "linear")
+  if (item?.provider === "linear" || item?.provider === "feishu")
     return { ...base, key: item.identifier, file: `${item.identifier}.md`, section: null, heading: `${item.identifier}: ${item.title}` };
   if (item) {
     const key = `${slug(item.repo.split("/").pop())}-${item.number}`;
@@ -86,8 +86,8 @@ const URGENCY = { blocked: 0, done: 1, working: 2, idle: 3 };
 const rank = (task, agents = task.agents) => [Math.min(4, ...agents.map((a) => (a.offline ? 4 : URGENCY[a.status] ?? 3))), task.item ? task.item.priority || 5 : 6, task.item?.dueDate || "9"];
 const byRank = (a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || String(a.rank[2]).localeCompare(String(b.rank[2]));
 
-// data: { gitlab, linear, github, repos, chosen, ignore, parents } from shared state; live: { agents, panes,
-// spaces, links } from Herdr, where `offline` names the machines that can't be reached now. links: { <agent's
+// data: { gitlab, linear, github, feishu, repos, chosen, ignore, parents } from shared state; live: { agents,
+// panes, spaces, links } from Herdr, where `offline` names the machines that can't be reached now. links: { <agent's
 // address>: <task key> }, from the terminals' `cc.task` label: that agent belongs to that task whatever its branch,
 // or with "none" to no task but its own.
 export function buildTasks(data, live) {
@@ -96,7 +96,8 @@ export function buildTasks(data, live) {
   const ignore = (Array.isArray(data.ignore) ? data.ignore : []).map((key) => String(key).trim().toLowerCase());
   const ignored = (item) => Boolean(item) && ignore.some((key) => named(item, key));
   // Anything without a provider and key is not ours: shared state can still hold what an older version saved.
-  const items = [...(data.gitlab?.issues ?? []), ...(data.linear?.issues ?? []), ...(gh.issues ?? []), ...(gh.reviews ?? [])]
+  const items = [...(data.gitlab?.issues ?? []), ...(data.linear?.issues ?? []), ...(data.feishu?.tasks ?? []),
+    ...(gh.issues ?? []), ...(gh.reviews ?? [])]
     .filter((item) => item?.provider && item.identifier);
   // An open PR before a merged one, when a branch has had both.
   const prs = [...(gh.prs ?? [])].sort((a, b) => Number(b.state === "open" || b.state === "draft") - Number(a.state === "open" || a.state === "draft"));

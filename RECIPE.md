@@ -1,6 +1,6 @@
 # Command Center
 
-Herdr's own layout with a Tasks sidebar on the right: GitLab and Linear issues, GitHub issues, PRs that ask
+Herdr's own layout with a Tasks sidebar on the right: GitLab and Linear issues, Feishu tasks, GitHub issues, PRs that ask
 for your review and every other agent, as one list in the stages In progress, In review, Ready, Shipped, Offline and
 To do.
 Each task
@@ -22,7 +22,7 @@ a summary of its agent's work.
     icon and a gear. Under it, in `blocked`, one line per problem: a source's error, a source that is on with no
     token, a settings file that doesn't parse.
   - **The list**: a search box (30 px, `raised`), then filter pills with counts (24 px, fully rounded, filled
-    `selected` when on): GitLab, Linear, GitHub, No task. Then the groups, as Linear draws them: each under a 32 px
+    `selected` when on): GitLab, Linear, Feishu, GitHub, No task. Then the groups, as Linear draws them: each under a 32 px
     `raised` bar with 8 px corners, 8 px in from the sides: a chevron, a dot in the stage's colour (In progress
     `working`, In review `accent`, Ready `ansi2`, Shipped `ansi5`, Offline `unknown`, To do `dim`), its name and a
     count. Click a heading to fold it. Offline is there only while it has tasks.
@@ -119,8 +119,8 @@ a summary of its agent's work.
 - `cc-sync` (always shown, so always running; draws `chrome`):
   - `settings.js`: `command-center.json` with defaults; read when it changes (`watchFolder` on the app home) and each
     minute; published without tokens as `cc.settings`.
-  - `gitlab.js`, `linear.js`, `github.js` → shared `cc.gitlab` (open issues assigned to you, through glab)
-    then `cc.linear` and `cc.github` (`{issues, at, running, error}`; GitHub is `{issues, reviews, prs, …}`,
+  - `gitlab.js`, `linear.js`, `feishu.js`, `github.js` → shared `cc.gitlab` (open issues assigned to you, through glab)
+    then `cc.linear`, `cc.feishu` and `cc.github` (`{issues, at, running, error}`, Feishu `{tasks, …}` and GitHub `{issues, reviews, prs, …}`,
     one `gh api graphql` request: three searches, and the newest PR of every branch checked out in a terminal, per
     GitHub remote), each on its `everyMin`, or at once on `cc-sync.refresh` / shared `cc.refresh`. A failed read is
     tried again a minute later.
@@ -165,6 +165,7 @@ a summary of its agent's work.
 - `exec` has no env option: pass variables with `env NAME=value sh -c …`. The setup's `sh` doesn't know shell
   functions or aliases, so the agent's command must be a program on the PATH.
 - Linear's personal API key goes in `Authorization` with no `Bearer`; GraphQL errors can come with HTTP 200.
+- Feishu needs no token in settings: `lark-cli` keeps its login, and its JSON carries a `_notice` that is ignored.
 - `user-review-requested:@me` is direct requests; `review-requested:@me` includes teams (often dozens).
 - Herdr's `fs/promises` reads only inside HOME and writes only under the app home.
 - macOS only as built: `open`. Copying uses the first of `wl-copy`, `pbcopy`, `xclip` and `clip.exe`.
