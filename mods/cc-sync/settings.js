@@ -10,15 +10,15 @@ export const DEFAULTS = {
   repoRoots: null, // folders Start lists repos from; null: the parent folders of the repos open in Herdr
   ignore: [], // tasks to leave out, by key as the sidebar shows it: "SC-1234", "fiber#931"
   notes: { editor: "nvim" }, // the command and arguments for Open notes and for this file; the file goes last
-  // The models Start offers for an agent, by the agent's name as the dialog shows it ("Claude Code", "pi") or its
-  // key in Herdr's programs table ("claude"); any other model can still be typed there.
-  models: { claude: ["fable", "opus", "sonnet", "haiku"] },
+  // The models Start offers for an agent, by the agent's name as the dialog shows it ("pi", "Claude Code") or its
+  // key in Herdr's programs table ("pi", "claude"); any other model can still be typed there.
+  models: {},
   // Which agent writes each thing, with which model and effort: a task's summary, a new ticket's title and
-  // description, and an agent's first message. agent: "claude", "pi" or "opencode"; model and effort as that agent
+  // description, and an agent's first message. agent: "pi", "claude" or "opencode"; model and effort as that agent
   // names them ("" for its own default). `prompt` has no agent at first: the issue is then sent as it is.
   ai: {
-    summary: { agent: "claude", model: "haiku", effort: "" },
-    ticket: { agent: "claude", model: "haiku", effort: "" },
+    summary: { agent: "pi", model: "", effort: "" },
+    ticket: { agent: "pi", model: "", effort: "" },
     prompt: { agent: "", model: "", effort: "" },
   },
   // Where "Create ticket" starts from: a Linear team's key, a Jira project's key and issue type. "" asks each time.

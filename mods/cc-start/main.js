@@ -7,8 +7,8 @@ import { spaces, panes, props, theme, knownAgents, closeOverlay, shared, setShar
 
 const SHELL = { key: "shell", name: "Shell", run: null };
 const MODES = [{ id: "plan", label: "Plan mode" }, { id: "auto", label: "Auto mode" }, { id: "manual", label: "Ask first" }];
-// The models to offer when settings name none: Claude Code's aliases for its latest ones.
-const MODELS = { claude: ["fable", "opus", "sonnet", "haiku"] };
+// The models to offer when settings name none: none, so the agent's own default is used.
+const MODELS = {};
 const SOURCE = { linear: "Linear", jira: "Jira", github: "GitHub", review: "GitHub" };
 
 const tilde = (p) => p.replace(home(), "~");
@@ -62,11 +62,11 @@ export default class Start extends View {
     if (!item) return;
     const last = saved("last", {});
     this.where = "worktree";
-    this.agent = last.agent ?? "claude";
+    this.agent = last.agent ?? "pi";
     this.mode = last.mode ?? "plan";
     this.models = saved("models", {});
     this.move = (item.provider === "linear" || item.provider === "jira") && item.stateType !== "started";
-    this.agents = [{ key: "claude", name: "Claude Code", run: ["claude"] }, SHELL];
+    this.agents = [{ key: "pi", name: "pi", run: ["pi"] }, SHELL];
     this.repo = null;
     this.query = "";
     this.filter = InputState.new({ placeholder: "Filter repos" });

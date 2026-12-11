@@ -57,7 +57,7 @@ a summary of its agent's work.
 - **Start**, a 600 px dialog: the task's key, source and title; WHERE (New worktree | New tab in the repo), a repo
   filter and a 150 px repo list ("open", "suggested"), a line saying the branch and the setup command; AGENT (every
   installed agent, then Shell), for Claude Code Plan mode | Auto mode | Ask first; a Model field and under it a chip per model settings' `models`
-  lists for that agent (`fable`, `opus`, `sonnet`, `haiku` for Claude Code by default); a three-row box for anything to add to the first message; "Move … to
+  lists for that agent (none by default, so the agent's own default); a three-row box for anything to add to the first message; "Move … to
   In Progress" for Linear and Jira; Cancel and Start.
 
 ## How it behaves

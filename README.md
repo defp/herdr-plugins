@@ -10,7 +10,8 @@ its branch's pull request, your notes and a summary of the agent's work.
 
 ![A task's details](docs/details.png)
 
-Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, and Claude Code for summaries. Linear is read
+Needs macOS (`open` for links), the Herdr app, Node, `gh` signed in, and pi for summaries (settings can name another
+agent). Linear is read
 with a personal API key and Jira with a site URL, email and API token.
 
 Both screenshots are made by `node scripts/preview.mjs` from made-up data (`scripts/preview/demo.json`) in a
@@ -150,8 +151,8 @@ show or hide", "Tasks: refresh" and "Tasks: settings".
 - the repo (the repos open in Herdr, then every repo under `repoRoots`; a GitHub task suggests its own), and a new
   worktree or a new tab in the repo;
 - the agent: any agent Herdr knows is installed, or a shell;
-- the model: typed, or one of the models listed for that agent in settings' `models` (Claude Code's `fable`,
-  `opus`, `sonnet`, `haiku` unless you change them). It is passed as `--model`; empty means the agent's default.
+- the model: typed, or one of the models listed for that agent in settings' `models` (none by default, so it is
+  empty). It is passed as `--model`; empty means the agent's default.
   The last one is remembered per agent. OpenCode takes a model only in its minimal interface, so with a model it
   starts as `opencode mini --model …`;
 - for Claude Code, plan mode, auto mode or ask first;
@@ -208,7 +209,7 @@ than `cc-sync` see only whether a source is ready.
 |---|---|---|
 | `repoRoots` | `null` | folders Start lists repos from, three levels deep; `null`: the parent folders of the repos open in Herdr |
 | `ignore` | `[]` | tasks to leave out of the sidebar, by key as it shows them: `["SC-1234", "fiber#931"]` |
-| `models` | `{ "claude": ["fable", "opus", "sonnet", "haiku"] }` | the models Start offers for an agent, by its name in the dialog (`"Claude Code"`, `"pi"`) or its key; add agents as you need: `"pi": ["openai-codex/gpt-6.1-sol"]` |
+| `models` | `{}` | the models Start offers for an agent, by its name in the dialog (`"pi"`, `"Claude Code"`) or its key; add agents as you need: `"pi": ["openai-codex/gpt-6.1-sol"]` |
 | `create` | `{ "linear": { "team": "" }, "jira": { "project": "", "type": "Task" } }` | where Create ticket starts from; empty: what you used last, and for Jira the project most of your sprint is in |
 | `ai` | see below | which agent writes summaries, ticket drafts and first messages, with which model and effort |
 | `notes.editor` | `"nvim"` | the command and arguments; the file goes last |
@@ -221,16 +222,16 @@ than `cc-sync` see only whether a source is ready.
 
 ```json
 "ai": {
-  "summary": { "agent": "claude", "model": "haiku", "effort": "" },
-  "ticket": { "agent": "claude", "model": "haiku", "effort": "" },
+  "summary": { "agent": "pi", "model": "", "effort": "" },
+  "ticket": { "agent": "pi", "model": "", "effort": "" },
   "prompt": { "agent": "", "model": "", "effort": "" }
 }
 ```
 
 `summary` is a task's summary, `ticket` the title and description Create ticket drafts, and `prompt` the first
 message of an agent you Start. `prompt` has no agent at first, and then the issue is sent as it is; name one and
-that agent writes the message from the issue instead (10–30 s more before the space opens). `agent` is `claude`,
-`pi` or `opencode`, run once without tools; `model` and `effort` are as that agent names them (`--model` and
+that agent writes the message from the issue instead (10–30 s more before the space opens). `agent` is `pi`,
+`claude` or `opencode`, run once without tools; `model` and `effort` are as that agent names them (`--model` and
 `--effort` for Claude Code, `--model` and `--thinking` for pi, `provider/model#variant` for OpenCode), empty for
 its default.
 

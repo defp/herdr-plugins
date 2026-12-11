@@ -192,11 +192,11 @@ function digest(messages) {
   return { text, edits: [...edits], plans: [...plans] };
 }
 
-// One run, without tools, of the agent settings name for a job, answering in `schema`. ai: { agent: "claude" | "pi" |
-// "opencode", model, effort }; nothing set is Claude Code with Haiku. Claude Code is held to the schema; pi and
+// One run, without tools, of the agent settings name for a job, answering in `schema`. ai: { agent: "pi" | "claude" |
+// "opencode", model, effort }; nothing set is pi. Claude Code is held to the schema; pi and
 // OpenCode are asked for JSON, and their answer is read for it. Returns { out } or { why, raw }.
 function ask(ai, prompt, schema) {
-  const agent = String(ai?.agent || "claude").toLowerCase().replace(/[^a-z]/g, ""), model = String(ai?.model ?? "").trim(), effort = String(ai?.effort ?? "").trim();
+  const agent = String(ai?.agent || "pi").toLowerCase().replace(/[^a-z]/g, ""), model = String(ai?.model ?? "").trim(), effort = String(ai?.effort ?? "").trim();
   const cwd = join(APP, "data", "cc-claude");
   mkdirSync(cwd, { recursive: true });
   const run = (cmd, args) => spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: 180_000, env: process.env, maxBuffer: 16 << 20 });
