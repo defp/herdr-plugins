@@ -87,7 +87,7 @@ export default class Sync extends View {
 
   openSettings() {
     const editor = (this.settings.notes?.editor ?? "").trim().split(/\s+/).filter(Boolean);
-    run("terminal.open", { argv: ["exec", ...(editor.length ? editor : ["nvim"]), this.settingsPath], place: "tab", name: "Command Center settings" });
+    run("terminal.open", { argv: [...(editor.length ? editor : ["nvim"]), this.settingsPath], place: "tab", name: "Command Center settings" });
   }
 
   // Demo mode (settings "demo": true, used by scripts/preview.mjs): no fetching; the shared state comes from

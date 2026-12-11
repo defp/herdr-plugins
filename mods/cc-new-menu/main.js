@@ -1,6 +1,6 @@
 // The new-tab menu: the apps in apps.js by their letter, the agents installed here by number, then a new space or
 // worktree. Opens as an overlay when keys.json runs `mod.open:cc-new-menu` (install.mjs binds cmd-shift-t to it).
-// Apps start with `exec`, so quitting one closes its tab instead of leaving a shell behind.
+// Apps start without `exec`: Herdr's fish wrapper refuses it, so quitting one leaves a shell in the tab.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -42,7 +42,7 @@ export default class NewMenu extends View {
     const glyph = (a) => !a.icon ? div().w(14) : a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14);
     const start = (argv) => {
       closeOverlay(props().overlay);
-      run("tab.new", { space: space?.id, argv: ["exec", ...argv] });
+      run("tab.new", { space: space?.id, argv });
     };
     const terminal = () => { closeOverlay(props().overlay); run("tab.new", { space: space?.id }); };
     const worktree = (action) => {

@@ -193,10 +193,10 @@ export default class Tasks extends View {
     });
   }
 
-  // `exec` replaces the shell Herdr starts programs under, so quitting the editor closes its tab.
+  // fish refuses `exec` where Herdr runs a tab's program, so quitting the editor leaves a shell in the tab.
   edit(file, folder, name) {
     const editor = (shared("cc.settings")?.notes?.editor ?? "").trim().split(/\s+/).filter(Boolean);
-    run("terminal.open", { argv: ["exec", ...(editor.length ? editor : ["nvim"]), file], folder, place: "tab", name });
+    run("terminal.open", { argv: [...(editor.length ? editor : ["nvim"]), file], folder, place: "tab", name });
   }
 
   // The Create ticket dialog: where the ticket goes (what settings name, else what was used last, else for Jira the
