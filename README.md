@@ -216,7 +216,7 @@ than `cc-sync` see only whether a source is ready.
 | `worktree.setup` | `git-wta --setup "$ROOT_WORKTREE_PATH" .` | see Worktree setup |
 | `github` | `{ "enabled": true, "everyMin": 3, "reviews": "direct" }` | `"reviews": "all"` adds your teams' review requests |
 | `linear` | `{ "enabled": false, "everyMin": 15, "apiKey": "" }` | a personal API key (linear.app → Settings → Security & access); off by default |
-| `jira` | `{ "enabled": true, "everyMin": 15, "site": "", "email": "", "apiToken": "", "jql": … }` | an API token from id.atlassian.com → Security |
+| `jira` | `{ "enabled": false, "everyMin": 15, "site": "", "email": "", "apiToken": "", "jql": … }` | an API token from id.atlassian.com → Security; off by default |
 
 `ai` has one entry per thing written for you, each `{ "agent", "model", "effort" }`:
 
