@@ -57,7 +57,7 @@ a summary of its agent's work.
   "Creating…", or the error in `blocked`); Draft again, Cancel, Create in GitLab.
 - **Start**, a 600 px dialog: the task's key, source and title; WHERE (New worktree | New tab in the repo), a repo
   filter and a 150 px repo list ("open", "suggested"), a line saying the branch and the setup command; AGENT (every
-  installed agent, then Shell), for Claude Code Plan mode | Auto mode | Ask first; a Model field and under it a chip per model settings' `models`
+  installed agent, then Shell), for Claude Code and Antigravity Plan mode | Auto mode | Ask first; a Model field and under it a chip per model settings' `models`
   lists for that agent (none by default, so the agent's own default); a three-row box for anything to add to the first message; Cancel and Start.
 
 ## How it behaves
@@ -157,7 +157,8 @@ a summary of its agent's work.
   answer, not the exit code. Fetch a PR's head without `+`, or a local branch of the same name loses its commits.
 - Compare queued jobs by id: two reads of shared state are not the same objects.
 - Agents differ in how they take a model and a first message: most `--model <model> <message>`, OpenCode 2.4
-  `--prompt <message>` with a model only under `opencode mini`. Check `--help` before adding one.
+  `--prompt <message>` with a model only under `opencode mini`, Antigravity `-i <message>`. Check `--help` before
+  adding one.
 - `exec` has no env option: pass variables with `env NAME=value sh -c …`. The setup's `sh` doesn't know shell
   functions or aliases, so the agent's command must be a program on the PATH.
 - Feishu needs no token in settings: `lark-cli` keeps its login, and its JSON carries a `_notice` that is ignored.

@@ -157,7 +157,7 @@ export default class Start extends View {
         : `In ${tilde(repo.root)}, on the branch it has checked out${repo.space ? "" : ", as a new space"}`))
       .child(heading("AGENT"))
       .child(seg("agent", this.agents.map((a) => ({ id: a.key, label: a.name })), this.agent, (v) => this.pick(v)))
-      .when(this.agent === "claude", (el) => el.child(div().pt(8)).child(seg("mode", MODES, this.mode, (v) => { this.mode = v; })))
+      .when(this.agent === "claude" || this.agent === "antigravity", (el) => el.child(div().pt(8)).child(seg("mode", MODES, this.mode, (v) => { this.mode = v; })))
       .when(this.agent !== "shell", (el) => el
         .child(h_flex().pt(8).gap(6).items_center()
           .child(div().flex_none().text_size(12).text_color(t.muted).child("Model"))

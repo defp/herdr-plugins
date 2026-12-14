@@ -89,6 +89,8 @@ async function firstMessage(item, settings) {
 // minimal interface, `opencode mini`.
 function agentArgv({ key, run }, { mode, model, message }) {
   if (key === "opencode") return [...run, ...(model ? ["mini", "--model", model] : []), "--prompt", message];
+  if (key === "antigravity" || key === "agy")
+    return [...run, ...(mode && mode !== "manual" ? ["--mode", mode] : []), ...(model ? ["--model", model] : []), "-i", message];
   return [...run, ...(key === "claude" && mode ? ["--permission-mode", mode] : []), ...(model ? ["--model", model] : []), message];
 }
 

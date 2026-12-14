@@ -153,7 +153,7 @@ show or hide", "Tasks: refresh" and "Tasks: settings".
   empty). It is passed as `--model`; empty means the agent's default.
   The last one is remembered per agent. OpenCode takes a model only in its minimal interface, so with a model it
   starts as `opencode mini --model …`;
-- for Claude Code, plan mode, auto mode or ask first;
+- for Claude Code and Antigravity, plan mode, auto mode or ask first;
 - anything to add to the first message.
 
 The dialog closes at once. In the background, `cc-sync` makes the worktree where Herdr's own New worktree puts them
